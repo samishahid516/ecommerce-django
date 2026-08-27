@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from cart.models import Cart
 from products.models import Product
@@ -137,6 +137,55 @@ class ProfileTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['name'], 'New Name')
+
+
+class CsrfEnforcementTests(APITestCase):
+    """The SPA runs on http://localhost:5173 and calls the API at
+    http://localhost:8000, so real browsers send a cross-origin `Origin`
+    header. Django's CSRF check rejects on `Origin` BEFORE comparing tokens,
+    so `CSRF_TRUSTED_ORIGINS` must list the SPA origin or every authenticated
+    mutation 403s in the browser. `enforce_csrf_checks=True` plus a real
+    `Origin` header is what reproduces that here."""
+
+    SPA_ORIGIN = 'http://localhost:5173'
+
+    def test_authenticated_patch_from_the_spa_origin_succeeds(self):
+        client = APIClient(enforce_csrf_checks=True)
+        client.get('/api/account/csrf/')
+        csrf_token = client.cookies['csrftoken'].value
+
+        register_response = client.post('/api/account/register/', {
+            'name': 'Sami Shahid',
+            'email': 'csrf-test@example.com',
+            'password': 'a-strong-password-123',
+        }, format='json', HTTP_ORIGIN=self.SPA_ORIGIN, HTTP_X_CSRFTOKEN=csrf_token)
+        self.assertEqual(register_response.status_code, status.HTTP_201_CREATED)
+
+        # auth_login() calls rotate_token(), so re-read the rotated cookie.
+        csrf_token = client.cookies['csrftoken'].value
+
+        response = client.patch('/api/account/profile/', {'phone': '555-0100'}, format='json',
+                                HTTP_ORIGIN=self.SPA_ORIGIN, HTTP_X_CSRFTOKEN=csrf_token)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['phone'], '555-0100')
+
+    def test_authenticated_logout_from_the_spa_origin_succeeds(self):
+        client = APIClient(enforce_csrf_checks=True)
+        client.get('/api/account/csrf/')
+        csrf_token = client.cookies['csrftoken'].value
+
+        client.post('/api/account/register/', {
+            'name': 'Sami Shahid',
+            'email': 'csrf-logout@example.com',
+            'password': 'a-strong-password-123',
+        }, format='json', HTTP_ORIGIN=self.SPA_ORIGIN, HTTP_X_CSRFTOKEN=csrf_token)
+        csrf_token = client.cookies['csrftoken'].value
+
+        response = client.post('/api/account/logout/',
+                               HTTP_ORIGIN=self.SPA_ORIGIN, HTTP_X_CSRFTOKEN=csrf_token)
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
 
 class CartMergeOnLoginEndpointTests(APITestCase):

@@ -127,6 +127,15 @@ CORS_ALLOWED_ORIGINS = [
 ]
 CORS_ALLOW_CREDENTIALS = True
 
+# The SPA (http://localhost:5173) calls the API at http://localhost:8000, so
+# browsers send a cross-origin `Origin` header. Once a user is authenticated,
+# DRF's SessionAuthentication runs Django's full CSRF check, which rejects on
+# `Origin` before it ever compares tokens. Without the SPA origin listed here
+# every authenticated mutation (logout, profile PATCH, cart writes) 403s.
+CSRF_TRUSTED_ORIGINS = [
+    'http://localhost:5173',
+]
+
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
