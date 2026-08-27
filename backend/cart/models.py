@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -5,7 +6,10 @@ from products.models import Product
 
 
 class Cart(models.Model):
-    session_key = models.CharField(max_length=40, unique=True, db_index=True)
+    session_key = models.CharField(max_length=40, unique=True, null=True, blank=True, db_index=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name='carts',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
 

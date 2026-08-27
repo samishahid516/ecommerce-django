@@ -2,8 +2,10 @@ import io
 import tempfile
 from decimal import Decimal
 
+from django.contrib.auth.models import User
+from django.contrib.sessions.backends.db import SessionStore
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import override_settings, RequestFactory, TestCase
 from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
@@ -11,6 +13,7 @@ from rest_framework.test import APIClient, APITestCase
 from products.models import Product
 
 from .models import Cart, CartItem
+from .services import merge_session_cart_into_user
 
 
 def make_image_file(name='test.png'):
@@ -199,3 +202,91 @@ class CartImageUrlTests(APITestCase):
         )
 
         self.assertTrue(response.data['product']['image'].startswith('http'))
+
+
+class CartAuthenticatedTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='shopper', password='testpass123')
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=5, active=True,
+        )
+
+    def test_authenticated_cart_is_linked_to_user_not_session(self):
+        self.client.force_login(self.user)
+        response = self.client.get('/api/cart/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        cart = Cart.objects.get(user=self.user)
+        self.assertIsNone(cart.session_key)
+
+    def test_authenticated_user_reuses_the_same_cart_across_requests(self):
+        self.client.force_login(self.user)
+        self.client.post('/api/cart/items/', {'product_id': self.product.id, 'quantity': 1}, format='json')
+        self.client.get('/api/cart/')
+
+        self.assertEqual(Cart.objects.filter(user=self.user).count(), 1)
+
+
+class CartMergeOnLoginTests(TestCase):
+    """Tests merge_session_cart_into_user directly, via a RequestFactory request
+    with an attached session — the account app's login/register views (Task 2)
+    exercise this through the real HTTP flow; this tests the merge logic itself
+    in isolation."""
+
+    def setUp(self):
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=5, active=True,
+        )
+        self.user = User.objects.create_user(username='shopper', password='testpass123')
+
+    def _request_with_session(self, session_key):
+        request = RequestFactory().get('/')
+        request.session = SessionStore(session_key=session_key)
+        return request
+
+    def test_merge_moves_items_from_anonymous_cart_into_new_user_cart(self):
+        session = SessionStore()
+        session.create()
+        anonymous_cart = Cart.objects.create(session_key=session.session_key)
+        CartItem.objects.create(cart=anonymous_cart, product=self.product, quantity=2)
+
+        merge_session_cart_into_user(self._request_with_session(session.session_key), self.user)
+
+        user_cart = Cart.objects.get(user=self.user)
+        self.assertEqual(user_cart.items.get(product=self.product).quantity, 2)
+        self.assertFalse(Cart.objects.filter(pk=anonymous_cart.pk).exists())
+
+    def test_merge_sums_and_clamps_to_stock_when_already_in_user_cart(self):
+        session = SessionStore()
+        session.create()
+        anonymous_cart = Cart.objects.create(session_key=session.session_key)
+        CartItem.objects.create(cart=anonymous_cart, product=self.product, quantity=4)
+
+        user_cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(cart=user_cart, product=self.product, quantity=3)
+
+        merge_session_cart_into_user(self._request_with_session(session.session_key), self.user)
+
+        self.assertEqual(user_cart.items.get(product=self.product).quantity, 5)
+
+    def test_merge_drops_a_line_that_clamps_to_zero_stock(self):
+        out_of_stock = Product.objects.create(
+            name='Gadget', slug='gadget', price=Decimal('4.99'), stock=0, active=True,
+        )
+        session = SessionStore()
+        session.create()
+        anonymous_cart = Cart.objects.create(session_key=session.session_key)
+        CartItem.objects.create(cart=anonymous_cart, product=out_of_stock, quantity=1)
+
+        merge_session_cart_into_user(self._request_with_session(session.session_key), self.user)
+
+        user_cart = Cart.objects.get(user=self.user)
+        self.assertFalse(user_cart.items.filter(product=out_of_stock).exists())
+
+    def test_merge_is_a_noop_when_no_anonymous_cart_exists(self):
+        session = SessionStore()
+        session.create()
+
+        merge_session_cart_into_user(self._request_with_session(session.session_key), self.user)
+
+        self.assertFalse(Cart.objects.filter(user=self.user).exists())
