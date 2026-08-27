@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 import Header from './components/Header'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
+import AccountPage from './pages/AccountPage'
 import CartPage from './pages/CartPage'
 import LoginPage from './pages/LoginPage'
 import ProductDetailPage from './pages/ProductDetailPage'
@@ -21,6 +22,7 @@ export default function App() {
               <Route path="/cart" element={<CartPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route path="/account" element={<AccountPage />} />
             </Routes>
           </main>
         </div>
