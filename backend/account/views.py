@@ -28,7 +28,7 @@ class RegisterView(APIView):
         user = serializer.save()
         merge_session_cart_into_user(request, user)
         auth_login(request, user)
-        profile = Profile.objects.get(user=user)
+        profile = Profile.objects.get_or_create(user=user)[0]
         return Response(ProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
 
 
@@ -41,7 +41,7 @@ class LoginView(APIView):
         user = serializer.validated_data['user']
         merge_session_cart_into_user(request, user)
         auth_login(request, user)
-        profile = Profile.objects.get(user=user)
+        profile = Profile.objects.get_or_create(user=user)[0]
         return Response(ProfileSerializer(profile).data)
 
 
@@ -54,14 +54,20 @@ class LogoutView(APIView):
 
 
 class ProfileView(APIView):
+    """`get_or_create`, not `get`: not every User has a Profile row. A
+    superuser made with `createsuperuser`, or any user added straight through
+    the admin, has none -- and because the admin at :8000 shares cookies with
+    the SPA at :5173, a plain `.get()` would turn that into a 500 from the SPA
+    instead of a working (if empty) profile."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        profile = Profile.objects.get(user=request.user)
+        profile = Profile.objects.get_or_create(user=request.user)[0]
         return Response(ProfileSerializer(profile).data)
 
     def patch(self, request):
-        profile = Profile.objects.get(user=request.user)
+        profile = Profile.objects.get_or_create(user=request.user)[0]
         serializer = ProfileSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()

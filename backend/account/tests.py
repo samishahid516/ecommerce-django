@@ -49,6 +49,30 @@ class RegisterTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(User.objects.filter(email='sami@example.com').exists())
 
+    def test_register_rejects_a_password_that_is_the_email_local_part(self):
+        """UserAttributeSimilarityValidator only runs when it's handed a user,
+        so this passes trivially if the password is validated without one."""
+        response = self.client.post('/api/account/register/', {
+            'name': 'Verylong Personname',
+            'email': 'verylongpersonname@example.com',
+            'password': 'verylongpersonname',
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('password', response.data)
+        self.assertFalse(User.objects.filter(email='verylongpersonname@example.com').exists())
+
+    def test_register_rejects_a_password_that_is_the_submitted_name(self):
+        response = self.client.post('/api/account/register/', {
+            'name': 'Bartholomew Smith',
+            'email': 'shopper@example.com',
+            'password': 'bartholomew',
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('password', response.data)
+        self.assertFalse(User.objects.filter(email='shopper@example.com').exists())
+
 
 class LoginTests(APITestCase):
     def setUp(self):
@@ -76,6 +100,19 @@ class LoginTests(APITestCase):
     def test_login_with_unknown_email_returns_same_generic_400(self):
         response = self.client.post('/api/account/login/', {
             'email': 'nobody@example.com', 'password': 'whatever-123',
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_login_with_a_duplicated_email_fails_generically_instead_of_500(self):
+        """auth.User has no unique constraint on email, so two rows can share
+        one. That must not turn login into a MultipleObjectsReturned 500."""
+        User.objects.create_user(
+            username='sami-two', email='sami@example.com', password='another-password-123',
+        )
+
+        response = self.client.post('/api/account/login/', {
+            'email': 'sami@example.com', 'password': 'matches-neither-account',
         }, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -137,6 +174,76 @@ class ProfileTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['name'], 'New Name')
+
+    def test_patch_profile_with_a_non_string_name_does_not_crash(self):
+        """`name` is a SerializerMethodField, so it never passes through field
+        validation -- `update()` used to hand raw input straight to
+        `split_name()`, which calls `.strip()` on it."""
+        self.client.force_login(self.user)
+
+        for bad_name in (123, ['a'], {'first': 'a'}, True):
+            with self.subTest(name=bad_name):
+                response = self.client.patch(
+                    '/api/account/profile/', {'name': bad_name}, format='json',
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Sami')
+        self.assertEqual(self.user.last_name, 'Shahid')
+
+    def test_patch_profile_rejects_an_overlong_name(self):
+        self.client.force_login(self.user)
+
+        response = self.client.patch('/api/account/profile/', {'name': 'x' * 400}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Sami')
+
+
+class ProfileWithoutARowTests(APITestCase):
+    """Users created outside the register endpoint (`createsuperuser`, the
+    Django admin) have no Profile row. The admin at :8000 shares cookies with
+    the SPA at :5173, so that must not become a 500."""
+
+    def test_get_profile_creates_a_missing_profile_instead_of_500ing(self):
+        user = User.objects.create_user(
+            username='admin-made', email='admin-made@example.com', password='a-strong-password-123',
+            first_name='Admin', last_name='Made',
+        )
+        self.assertFalse(Profile.objects.filter(user=user).exists())
+        self.client.force_login(user)
+
+        response = self.client.get('/api/account/profile/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['email'], 'admin-made@example.com')
+        self.assertTrue(Profile.objects.filter(user=user).exists())
+
+    def test_patch_profile_creates_a_missing_profile_instead_of_500ing(self):
+        user = User.objects.create_user(
+            username='admin-made', email='admin-made@example.com', password='a-strong-password-123',
+        )
+        self.client.force_login(user)
+
+        response = self.client.patch('/api/account/profile/', {'city': 'Lahore'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['city'], 'Lahore')
+
+    def test_name_never_falls_back_to_the_internal_username(self):
+        user = User.objects.create_user(
+            username='sami-internal', email='nameless@example.com', password='a-strong-password-123',
+        )
+        Profile.objects.create(user=user)
+        self.client.force_login(user)
+
+        response = self.client.get('/api/account/profile/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotEqual(response.data['name'], 'sami-internal')
+        self.assertEqual(response.data['name'], '')
 
 
 class CsrfEnforcementTests(APITestCase):

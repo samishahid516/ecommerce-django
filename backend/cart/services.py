@@ -1,3 +1,5 @@
+from django.db import transaction
+
 from .models import Cart, CartItem
 
 
@@ -23,16 +25,20 @@ def merge_session_cart_into_user(request, user):
     except Cart.DoesNotExist:
         return
 
-    user_cart, _ = Cart.objects.get_or_create(user=user)
-    for item in anonymous_cart.items.select_related('product'):
-        existing = user_cart.items.filter(product=item.product).first()
-        current_quantity = existing.quantity if existing else 0
-        merged_quantity = min(current_quantity + item.quantity, item.product.stock)
-        if merged_quantity < 1:
-            continue
-        if existing:
-            existing.quantity = merged_quantity
-            existing.save()
-        else:
-            CartItem.objects.create(cart=user_cart, product=item.product, quantity=merged_quantity)
-    anonymous_cart.delete()
+    # All-or-nothing: a failure partway through the loop would otherwise leave
+    # items split across two carts with the anonymous cart still present,
+    # silently duplicating the shopper's state.
+    with transaction.atomic():
+        user_cart, _ = Cart.objects.get_or_create(user=user)
+        for item in anonymous_cart.items.select_related('product'):
+            existing = user_cart.items.filter(product=item.product).first()
+            current_quantity = existing.quantity if existing else 0
+            merged_quantity = min(current_quantity + item.quantity, item.product.stock)
+            if merged_quantity < 1:
+                continue
+            if existing:
+                existing.quantity = merged_quantity
+                existing.save()
+            else:
+                CartItem.objects.create(cart=user_cart, product=item.product, quantity=merged_quantity)
+        anonymous_cart.delete()
