@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'products',
     'cart',
+    'account',
 ]
 
 MIDDLEWARE = [
@@ -129,6 +130,15 @@ CORS_ALLOW_CREDENTIALS = True
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
+    # BasicAuthentication listed first (ahead of SessionAuthentication) purely so
+    # DRF's unauthenticated-response coercion (APIView.handle_exception) sees a
+    # WWW-Authenticate challenge header and returns 401, not 403. Actual requests
+    # are still authenticated via the session cookie — the SPA never sends Basic
+    # auth headers, so SessionAuthentication is what authenticates real users.
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.BasicAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
 }
 
 MEDIA_URL = '/media/'
