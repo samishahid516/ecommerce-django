@@ -9,6 +9,7 @@ export default function ProductDetailPage() {
   const [product, setProduct] = useState(null)
   const [status, setStatus] = useState('loading')
   const [addStatus, setAddStatus] = useState('idle')
+  const [addError, setAddError] = useState(null)
 
   useEffect(() => {
     setStatus('loading')
@@ -25,9 +26,13 @@ export default function ProductDetailPage() {
 
   const handleAddToCart = () => {
     setAddStatus('adding')
+    setAddError(null)
     addItem(product.id, 1)
       .then(() => setAddStatus('added'))
-      .catch(() => setAddStatus('error'))
+      .catch((error) => {
+        setAddError(error.message || "Couldn't add to cart.")
+        setAddStatus('error')
+      })
   }
 
   return (
@@ -41,7 +46,7 @@ export default function ProductDetailPage() {
         Add to cart
       </button>
       {addStatus === 'added' && <p>Added to cart.</p>}
-      {addStatus === 'error' && <p>Couldn't add to cart.</p>}
+      {addStatus === 'error' && <p role="alert">{addError ?? "Couldn't add to cart."}</p>}
     </article>
   )
 }
