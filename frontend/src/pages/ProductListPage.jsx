@@ -4,26 +4,47 @@ import ProductCard from '../components/ProductCard'
 
 export default function ProductListPage() {
   const [products, setProducts] = useState([])
+  const [next, setNext] = useState(null)
   const [status, setStatus] = useState('loading')
+  const [loadingMore, setLoadingMore] = useState(false)
 
   useEffect(() => {
     getProducts()
       .then((data) => {
         setProducts(data.results ?? data)
+        setNext(data.next ?? null)
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
   }, [])
+
+  const handleLoadMore = () => {
+    setLoadingMore(true)
+    getProducts(next)
+      .then((data) => {
+        setProducts((current) => [...current, ...(data.results ?? data)])
+        setNext(data.next ?? null)
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false))
+  }
 
   if (status === 'loading') return <p>Loading products…</p>
   if (status === 'error') return <p>Couldn't load products. Please try again.</p>
   if (products.length === 0) return <p>No products yet.</p>
 
   return (
-    <ul className="product-list">
-      {products.map((product) => (
-        <ProductCard key={product.id} product={product} />
-      ))}
-    </ul>
+    <>
+      <ul className="product-list">
+        {products.map((product) => (
+          <ProductCard key={product.id} product={product} />
+        ))}
+      </ul>
+      {next && (
+        <button onClick={handleLoadMore} disabled={loadingMore}>
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </button>
+      )}
+    </>
   )
 }
