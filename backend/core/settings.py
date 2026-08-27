@@ -130,14 +130,15 @@ CORS_ALLOW_CREDENTIALS = True
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
-    # BasicAuthentication listed first (ahead of SessionAuthentication) purely so
-    # DRF's unauthenticated-response coercion (APIView.handle_exception) sees a
-    # WWW-Authenticate challenge header and returns 401, not 403. Actual requests
-    # are still authenticated via the session cookie — the SPA never sends Basic
-    # auth headers, so SessionAuthentication is what authenticates real users.
+    # `NoChallengeSessionAuthentication` authenticates identically to
+    # SessionAuthentication; it only overrides `authenticate_header()` to
+    # return a non-None value, so DRF's `APIView.handle_exception` returns
+    # 401 (not a coerced 403) for unauthenticated requests. See
+    # account/authentication.py for why plain BasicAuthentication is the
+    # wrong way to get that same header (it opens a second, CSRF-bypassing
+    # credential path and triggers the browser's native Basic-auth prompt).
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.BasicAuthentication',
-        'rest_framework.authentication.SessionAuthentication',
+        'account.authentication.NoChallengeSessionAuthentication',
     ],
 }
 
