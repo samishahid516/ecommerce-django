@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { getProduct } from '../api/products'
+import { useCart } from '../context/CartContext'
 
 export default function ProductDetailPage() {
   const { slug } = useParams()
+  const { addItem } = useCart()
   const [product, setProduct] = useState(null)
   const [status, setStatus] = useState('loading')
+  const [addStatus, setAddStatus] = useState('idle')
 
   useEffect(() => {
     setStatus('loading')
@@ -20,6 +23,13 @@ export default function ProductDetailPage() {
   if (status === 'loading') return <p>Loading product…</p>
   if (status === 'error') return <p>Product not found.</p>
 
+  const handleAddToCart = () => {
+    setAddStatus('adding')
+    addItem(product.id, 1)
+      .then(() => setAddStatus('added'))
+      .catch(() => setAddStatus('error'))
+  }
+
   return (
     <article>
       {product.image && <img src={product.image} alt={product.name} />}
@@ -27,6 +37,11 @@ export default function ProductDetailPage() {
       <p>{product.description}</p>
       <p>${product.price}</p>
       <p>{product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}</p>
+      <button onClick={handleAddToCart} disabled={product.stock === 0 || addStatus === 'adding'}>
+        Add to cart
+      </button>
+      {addStatus === 'added' && <p>Added to cart.</p>}
+      {addStatus === 'error' && <p>Couldn't add to cart.</p>}
     </article>
   )
 }

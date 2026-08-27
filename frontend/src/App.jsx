@@ -1,12 +1,13 @@
 import { Route, Routes } from 'react-router-dom'
 import Header from './components/Header'
+import { CartProvider } from './context/CartContext'
 import ProductDetailPage from './pages/ProductDetailPage'
 import ProductListPage from './pages/ProductListPage'
 import CartPage from './pages/CartPage'
 
 export default function App() {
   return (
-    <>
+    <CartProvider>
       <Header />
       <main>
         <Routes>
@@ -15,6 +16,6 @@ export default function App() {
           <Route path="/cart" element={<CartPage />} />
         </Routes>
       </main>
-    </>
+    </CartProvider>
   )
 }
