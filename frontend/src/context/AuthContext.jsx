@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import * as accountApi from '../api/account'
 
 const AuthContext = createContext(null)
@@ -6,17 +6,25 @@ const AuthContext = createContext(null)
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [status, setStatus] = useState('loading')
+  const hasLoaded = useRef(false)
 
+  // Only the first load shows the loading state. `loadProfile` is also
+  // exposed as `refreshProfile` for re-fetching after a profile save, and a
+  // refresh must not swap the page the user is looking at for a spinner.
   const loadProfile = useCallback(() => {
-    setStatus('loading')
+    if (!hasLoaded.current) {
+      setStatus('loading')
+    }
     return accountApi
       .getProfile()
       .then((profile) => {
+        hasLoaded.current = true
         setUser(profile)
         setStatus('ready')
       })
       .catch((error) => {
         if (error.status === 401) {
+          hasLoaded.current = true
           setUser(null)
           setStatus('ready')
         } else {
@@ -58,7 +66,9 @@ export function AuthProvider({ children }) {
   )
 
   return (
-    <AuthContext.Provider value={{ user, status, register, login, logout }}>
+    <AuthContext.Provider
+      value={{ user, status, register, login, logout, refreshProfile: loadProfile }}
+    >
       {children}
     </AuthContext.Provider>
   )

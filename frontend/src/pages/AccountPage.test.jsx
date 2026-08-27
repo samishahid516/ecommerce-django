@@ -40,7 +40,7 @@ describe('AccountPage', () => {
   })
 
   it('shows the profile form when signed in', () => {
-    useAuth.mockReturnValue({ user: blankProfile, status: 'ready' })
+    useAuth.mockReturnValue({ user: blankProfile, status: 'ready', refreshProfile: vi.fn() })
 
     renderAccountPage()
 
@@ -49,7 +49,7 @@ describe('AccountPage', () => {
   })
 
   it('saves changes and shows a confirmation', async () => {
-    useAuth.mockReturnValue({ user: blankProfile, status: 'ready' })
+    useAuth.mockReturnValue({ user: blankProfile, status: 'ready', refreshProfile: vi.fn() })
     accountApi.updateProfile.mockResolvedValue({ ...blankProfile, phone: '555-0100' })
 
     renderAccountPage()

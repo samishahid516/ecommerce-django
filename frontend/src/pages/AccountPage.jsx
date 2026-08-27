@@ -13,7 +13,7 @@ const FIELD_LABELS = {
 }
 
 export default function AccountPage() {
-  const { user, status } = useAuth()
+  const { user, status, refreshProfile } = useAuth()
   const [form, setForm] = useState(null)
   const [saveStatus, setSaveStatus] = useState('idle')
   const [error, setError] = useState(null)
@@ -23,6 +23,9 @@ export default function AccountPage() {
   }, [user])
 
   if (status === 'loading') return <p className="status status-loading">Loading account…</p>
+  if (status === 'error') {
+    return <p className="status status-error">Couldn't load your account. Please try again.</p>
+  }
   if (status === 'ready' && !user) return <Navigate to="/login" replace />
   if (!form) return null
 
@@ -38,6 +41,11 @@ export default function AccountPage() {
       .then((profile) => {
         setForm(profile)
         setSaveStatus('saved')
+        // Push the saved data back into AuthContext too. Without this the
+        // context still holds the profile fetched at mount, so navigating
+        // away and back re-seeds the form from stale data and the just-saved
+        // changes appear to vanish until a full page reload.
+        return refreshProfile()
       })
       .catch((err) => {
         setError(err.message || "Couldn't save your changes.")
