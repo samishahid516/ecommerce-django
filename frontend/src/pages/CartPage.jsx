@@ -15,9 +15,9 @@ export default function CartPage() {
     })
   }
 
-  if (status === 'loading') return <p>Loading cart…</p>
-  if (status === 'error') return <p>Couldn't load your cart. Please try again.</p>
-  if (cart.items.length === 0) return <p>Your cart is empty.</p>
+  if (status === 'loading') return <p className="status status-loading">Loading cart…</p>
+  if (status === 'error') return <p className="status status-error">Couldn't load your cart. Please try again.</p>
+  if (cart.items.length === 0) return <p className="status">Your cart is empty.</p>
 
   return (
     <>
@@ -31,7 +31,9 @@ export default function CartPage() {
           />
         ))}
       </ul>
-      <p>Total: ${cart.total}</p>
+      <div className="cart-summary">
+        <p className="cart-total">Total: ${cart.total}</p>
+      </div>
       {mutationError && <p role="alert">{mutationError}</p>}
     </>
   )

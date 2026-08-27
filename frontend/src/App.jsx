@@ -8,14 +8,16 @@ import CartPage from './pages/CartPage'
 export default function App() {
   return (
     <CartProvider>
-      <Header />
-      <main>
-        <Routes>
-          <Route path="/" element={<ProductListPage />} />
-          <Route path="/products/:slug" element={<ProductDetailPage />} />
-          <Route path="/cart" element={<CartPage />} />
-        </Routes>
-      </main>
+      <div className="app-shell">
+        <Header />
+        <main className="app-main">
+          <Routes>
+            <Route path="/" element={<ProductListPage />} />
+            <Route path="/products/:slug" element={<ProductDetailPage />} />
+            <Route path="/cart" element={<CartPage />} />
+          </Routes>
+        </main>
+      </div>
     </CartProvider>
   )
 }

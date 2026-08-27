@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { getProduct } from '../api/products'
 import { useCart } from '../context/CartContext'
+import { thumbGradient } from '../thumbColor'
 
 export default function ProductDetailPage() {
   const { slug } = useParams()
@@ -21,8 +22,8 @@ export default function ProductDetailPage() {
       .catch(() => setStatus('error'))
   }, [slug])
 
-  if (status === 'loading') return <p>Loading product…</p>
-  if (status === 'error') return <p>Product not found.</p>
+  if (status === 'loading') return <p className="status status-loading">Loading product…</p>
+  if (status === 'error') return <p className="status status-error">Product not found.</p>
 
   const handleAddToCart = () => {
     setAddStatus('adding')
@@ -35,18 +36,36 @@ export default function ProductDetailPage() {
       })
   }
 
+  const inStock = product.stock > 0
+
   return (
-    <article>
-      {product.image && <img src={product.image} alt={product.name} />}
-      <h2>{product.name}</h2>
-      <p>{product.description}</p>
-      <p>${product.price}</p>
-      <p>{product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}</p>
-      <button onClick={handleAddToCart} disabled={product.stock === 0 || addStatus === 'adding'}>
-        Add to cart
-      </button>
-      {addStatus === 'added' && <p>Added to cart.</p>}
-      {addStatus === 'error' && <p role="alert">{addError ?? "Couldn't add to cart."}</p>}
+    <article className="product-detail">
+      <div className="product-detail-media">
+        {product.image ? (
+          <img className="product-thumb" src={product.image} alt={product.name} />
+        ) : (
+          <div className="product-thumb product-thumb-placeholder" style={thumbGradient(product.name)}>
+            {product.name.charAt(0).toUpperCase()}
+          </div>
+        )}
+      </div>
+      <div className="product-detail-info">
+        <h2 className="product-detail-name">{product.name}</h2>
+        <p className="product-detail-description">{product.description}</p>
+        <p className="product-detail-price">${product.price}</p>
+        <span className={`stock-badge ${inStock ? 'in-stock' : 'out-of-stock'}`}>
+          {inStock ? `${product.stock} in stock` : 'Out of stock'}
+        </span>
+        <button
+          className="btn btn-primary"
+          onClick={handleAddToCart}
+          disabled={product.stock === 0 || addStatus === 'adding'}
+        >
+          Add to cart
+        </button>
+        {addStatus === 'added' && <p className="status-success">Added to cart.</p>}
+        {addStatus === 'error' && <p role="alert">{addError ?? "Couldn't add to cart."}</p>}
+      </div>
     </article>
   )
 }

@@ -29,9 +29,9 @@ export default function ProductListPage() {
       .finally(() => setLoadingMore(false))
   }
 
-  if (status === 'loading') return <p>Loading products…</p>
-  if (status === 'error') return <p>Couldn't load products. Please try again.</p>
-  if (products.length === 0) return <p>No products yet.</p>
+  if (status === 'loading') return <p className="status status-loading">Loading products…</p>
+  if (status === 'error') return <p className="status status-error">Couldn't load products. Please try again.</p>
+  if (products.length === 0) return <p className="status">No products yet.</p>
 
   return (
     <>
@@ -41,7 +41,7 @@ export default function ProductListPage() {
         ))}
       </ul>
       {next && (
-        <button onClick={handleLoadMore} disabled={loadingMore}>
+        <button className="btn btn-secondary load-more" onClick={handleLoadMore} disabled={loadingMore}>
           {loadingMore ? 'Loading…' : 'Load more'}
         </button>
       )}
