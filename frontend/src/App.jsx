@@ -2,9 +2,11 @@ import { Route, Routes } from 'react-router-dom'
 import Header from './components/Header'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
+import CartPage from './pages/CartPage'
+import LoginPage from './pages/LoginPage'
 import ProductDetailPage from './pages/ProductDetailPage'
 import ProductListPage from './pages/ProductListPage'
-import CartPage from './pages/CartPage'
+import RegisterPage from './pages/RegisterPage'
 
 export default function App() {
   return (
@@ -17,6 +19,8 @@ export default function App() {
               <Route path="/" element={<ProductListPage />} />
               <Route path="/products/:slug" element={<ProductDetailPage />} />
               <Route path="/cart" element={<CartPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
             </Routes>
           </main>
         </div>
