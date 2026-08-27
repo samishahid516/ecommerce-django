@@ -11,13 +11,13 @@ from .services import get_or_create_cart
 class CartDetailView(APIView):
     def get(self, request):
         cart = get_or_create_cart(request)
-        return Response(CartSerializer(cart).data)
+        return Response(CartSerializer(cart, context={'request': request}).data)
 
 
 class CartItemListCreateView(APIView):
     def post(self, request):
         cart = get_or_create_cart(request)
-        serializer = CartItemSerializer(data=request.data)
+        serializer = CartItemSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         product = serializer.validated_data['product']
         quantity = serializer.validated_data.get('quantity', 1)
@@ -33,7 +33,10 @@ class CartItemListCreateView(APIView):
                 )
             item.quantity = new_quantity
             item.save()
-        return Response(CartItemSerializer(item).data, status=status.HTTP_201_CREATED)
+        return Response(
+            CartItemSerializer(item, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CartItemDetailView(UpdateAPIView, DestroyAPIView):

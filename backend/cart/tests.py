@@ -1,11 +1,23 @@
+import io
+import tempfile
 from decimal import Decimal
 
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
 from products.models import Product
 
 from .models import Cart, CartItem
+
+
+def make_image_file(name='test.png'):
+    """A minimal real PNG, so ImageField validation accepts it."""
+    buffer = io.BytesIO()
+    Image.new('RGB', (1, 1), color='red').save(buffer, format='PNG')
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type='image/png')
 
 
 class CartTests(APITestCase):
@@ -72,3 +84,118 @@ class CartTests(APITestCase):
             f'/api/cart/items/{item_id}/', {'quantity': 2}, format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class CartMoneyFormattingTests(APITestCase):
+    """`line_total` and `total` must render as 2-decimal strings, matching how
+    DRF renders `price`, so the SPA can interpolate them directly."""
+
+    def setUp(self):
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=10, active=True,
+        )
+
+    def test_line_total_and_total_are_two_decimal_strings(self):
+        self.client.post(
+            '/api/cart/items/', {'product_id': self.product.id, 'quantity': 2}, format='json',
+        )
+        response = self.client.get('/api/cart/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['items'][0]['line_total'], '19.98')
+        self.assertEqual(response.data['total'], '19.98')
+
+    def test_round_amounts_keep_trailing_zeros(self):
+        product = Product.objects.create(
+            name='Round', slug='round', price=Decimal('10.00'), stock=10, active=True,
+        )
+        response = self.client.post(
+            '/api/cart/items/', {'product_id': product.id, 'quantity': 2}, format='json',
+        )
+
+        self.assertEqual(response.data['line_total'], '20.00')
+        self.assertEqual(self.client.get('/api/cart/').data['total'], '20.00')
+
+    def test_empty_cart_total_is_zero_string(self):
+        response = self.client.get('/api/cart/')
+
+        self.assertEqual(response.data['items'], [])
+        self.assertEqual(response.data['total'], '0.00')
+
+
+class CartQuantityValidationTests(APITestCase):
+    """The design spec requires quantity >= 1."""
+
+    def setUp(self):
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=10, active=True,
+        )
+
+    def test_post_with_zero_quantity_returns_400(self):
+        response = self.client.post(
+            '/api/cart/items/', {'product_id': self.product.id, 'quantity': 0}, format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('quantity', response.data)
+        self.assertEqual(CartItem.objects.count(), 0)
+
+    def test_post_with_negative_quantity_returns_400(self):
+        response = self.client.post(
+            '/api/cart/items/', {'product_id': self.product.id, 'quantity': -1}, format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(CartItem.objects.count(), 0)
+
+    def test_patch_with_zero_quantity_returns_400(self):
+        add_response = self.client.post(
+            '/api/cart/items/', {'product_id': self.product.id, 'quantity': 2}, format='json',
+        )
+        item_id = add_response.data['id']
+
+        response = self.client.patch(
+            f'/api/cart/items/{item_id}/', {'quantity': 0}, format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('quantity', response.data)
+        self.assertEqual(CartItem.objects.get(pk=item_id).quantity, 2)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class CartImageUrlTests(APITestCase):
+    """Cart responses must build absolute image URLs, or the SPA (on :5173)
+    resolves them against its own origin and shows a broken image."""
+
+    def setUp(self):
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=10, active=True,
+            image=make_image_file(),
+        )
+
+    def test_post_response_product_image_is_absolute(self):
+        response = self.client.post(
+            '/api/cart/items/', {'product_id': self.product.id, 'quantity': 1}, format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['product']['image'].startswith('http'))
+
+    def test_cart_detail_product_image_is_absolute(self):
+        self.client.post(
+            '/api/cart/items/', {'product_id': self.product.id, 'quantity': 1}, format='json',
+        )
+        response = self.client.get('/api/cart/')
+
+        self.assertTrue(response.data['items'][0]['product']['image'].startswith('http'))
+
+    def test_patch_response_product_image_is_absolute(self):
+        add_response = self.client.post(
+            '/api/cart/items/', {'product_id': self.product.id, 'quantity': 1}, format='json',
+        )
+        response = self.client.patch(
+            f'/api/cart/items/{add_response.data["id"]}/', {'quantity': 2}, format='json',
+        )
+
+        self.assertTrue(response.data['product']['image'].startswith('http'))
