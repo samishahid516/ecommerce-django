@@ -49,4 +49,42 @@ describe('apiFetch', () => {
       apiFetch('/cart/items/', { method: 'POST', body: '{}' }),
     ).rejects.toThrow('Bad request')
   })
+
+  it('throws with the first field message when DRF returns a field-error dict', async () => {
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ quantity: ['Requested quantity exceeds available stock.'] }),
+    })
+
+    await expect(
+      apiFetch('/cart/items/', { method: 'POST', body: '{}' }),
+    ).rejects.toThrow('Requested quantity exceeds available stock.')
+  })
+
+  it('falls back to a status message when the body has no usable message', async () => {
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({}),
+    })
+
+    await expect(apiFetch('/products/')).rejects.toThrow('Request failed with status 500')
+  })
+
+  it('prepends the API base URL to a relative path', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) })
+
+    await apiFetch('/products/')
+
+    expect(global.fetch.mock.calls[0][0]).toBe('http://localhost:8000/api/products/')
+  })
+
+  it('uses an absolute API URL as-is instead of double-prefixing it', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) })
+
+    await apiFetch('http://localhost:8000/api/products/?page=2')
+
+    expect(global.fetch.mock.calls[0][0]).toBe('http://localhost:8000/api/products/?page=2')
+  })
 })
