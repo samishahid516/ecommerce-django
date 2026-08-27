@@ -27,7 +27,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     // Prime the CSRF cookie before anything can POST/PATCH/DELETE.
-    accountApi.primeCsrfCookie().then(loadProfile)
+    // If priming fails, it's best-effort; still check auth state normally.
+    accountApi.primeCsrfCookie().catch(() => {}).then(loadProfile)
   }, [loadProfile])
 
   const register = useCallback(

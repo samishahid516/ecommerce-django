@@ -96,4 +96,23 @@ describe('AuthProvider', () => {
 
     expect(await screen.findByText('anonymous')).toBeInTheDocument()
   })
+
+  it('handles CSRF priming failure and still loads auth state', async () => {
+    // CSRF priming fails (network error, 5xx, etc.)
+    accountApi.primeCsrfCookie.mockRejectedValue(new Error('Network error'))
+    // But profile check still works
+    accountApi.getProfile.mockRejectedValue(Object.assign(new Error('Unauthorized'), { status: 401 }))
+
+    render(
+      <AuthProvider>
+        <AuthConsumer />
+      </AuthProvider>,
+    )
+
+    // Status should resolve to 'ready' (not stuck at 'loading')
+    expect(await screen.findByTestId('status')).toHaveTextContent('ready')
+    expect(screen.getByTestId('user')).toHaveTextContent('anonymous')
+    // getProfile should still have been called despite CSRF prime failure
+    expect(accountApi.getProfile).toHaveBeenCalled()
+  })
 })
