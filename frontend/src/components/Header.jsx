@@ -28,6 +28,11 @@ export default function Header() {
           <Link to="/cart" className="cart-link">
             Cart ({itemCount})
           </Link>
+          {user && (
+            <Link to="/orders" className="orders-link">
+              Orders
+            </Link>
+          )}
           {user ? (
             <span className="user-menu">
               <Link to="/account" className="account-link">

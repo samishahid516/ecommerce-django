@@ -21,6 +21,7 @@ describe('Header', () => {
 
     expect(screen.getByRole('link', { name: 'Log in' })).toBeInTheDocument()
     expect(screen.queryByText('Log out')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Orders' })).not.toBeInTheDocument()
   })
 
   it('shows the user name, account link, and Log out when signed in', () => {
@@ -36,6 +37,7 @@ describe('Header', () => {
     expect(screen.getByRole('link', { name: 'Sami Shahid' })).toBeInTheDocument()
     expect(screen.getByText('Log out')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Orders' })).toBeInTheDocument()
   })
 
   it('refreshes the cart after logging out', async () => {
