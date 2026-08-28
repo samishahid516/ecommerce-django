@@ -24,40 +24,47 @@ export default function App() {
   return (
     <AuthProvider>
       <CartProvider>
-        <div className="app-shell">
-          <Header />
-          <main className="app-main">
-            <Routes>
-              <Route path="/" element={<ProductListPage />} />
-              <Route path="/products/:slug" element={<ProductDetailPage />} />
-              <Route path="/cart" element={<CartPage />} />
-              <Route path="/checkout" element={<CheckoutPage />} />
-              <Route path="/orders" element={<OrdersPage />} />
-              <Route path="/orders/:id" element={<OrderDetailPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
-              <Route path="/account" element={<AccountPage />} />
-              <Route
-                path="/admin/*"
-                element={
-                  <RequireStaff>
-                    <AdminLayout>
-                      <Routes>
-                        <Route path="/" element={<AdminDashboardPage />} />
-                        <Route path="orders" element={<AdminOrdersPage />} />
-                        <Route path="orders/:id" element={<AdminOrderDetailPage />} />
-                        <Route path="products" element={<AdminProductsPage />} />
-                        <Route path="products/new" element={<AdminProductFormPage />} />
-                        <Route path="products/:id/edit" element={<AdminProductFormPage />} />
-                        <Route path="customers" element={<AdminCustomersPage />} />
-                      </Routes>
-                    </AdminLayout>
-                  </RequireStaff>
-                }
-              />
-            </Routes>
-          </main>
-        </div>
+        <Routes>
+          <Route
+            path="/admin/*"
+            element={
+              <RequireStaff>
+                <AdminLayout>
+                  <Routes>
+                    <Route path="/" element={<AdminDashboardPage />} />
+                    <Route path="orders" element={<AdminOrdersPage />} />
+                    <Route path="orders/:id" element={<AdminOrderDetailPage />} />
+                    <Route path="products" element={<AdminProductsPage />} />
+                    <Route path="products/new" element={<AdminProductFormPage />} />
+                    <Route path="products/:id/edit" element={<AdminProductFormPage />} />
+                    <Route path="customers" element={<AdminCustomersPage />} />
+                  </Routes>
+                </AdminLayout>
+              </RequireStaff>
+            }
+          />
+          <Route
+            path="/*"
+            element={
+              <div className="app-shell">
+                <Header />
+                <main className="app-main">
+                  <Routes>
+                    <Route path="/" element={<ProductListPage />} />
+                    <Route path="/products/:slug" element={<ProductDetailPage />} />
+                    <Route path="/cart" element={<CartPage />} />
+                    <Route path="/checkout" element={<CheckoutPage />} />
+                    <Route path="/orders" element={<OrdersPage />} />
+                    <Route path="/orders/:id" element={<OrderDetailPage />} />
+                    <Route path="/login" element={<LoginPage />} />
+                    <Route path="/register" element={<RegisterPage />} />
+                    <Route path="/account" element={<AccountPage />} />
+                  </Routes>
+                </main>
+              </div>
+            }
+          />
+        </Routes>
       </CartProvider>
     </AuthProvider>
   )
