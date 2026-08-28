@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import F
 from django.http import Http404
 from rest_framework import serializers, status
 from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
@@ -11,7 +10,7 @@ from rest_framework.views import APIView
 
 from account.models import Profile
 from cart.services import get_or_create_cart
-from products.models import Product
+from products.services import adjust_stock
 
 from .models import Order, OrderItem
 from .serializers import OrderSerializer
@@ -75,18 +74,9 @@ class OrderListCreateView(ListCreateAPIView):
                 # Atomic conditional decrement: only succeeds if stock is
                 # still sufficient AT THE MOMENT OF THE UPDATE, closing the
                 # TOCTOU race between the upfront check above and this write.
-                # This is what actually guarantees correctness -- not
-                # select_for_update(), which silently degrades to a plain
-                # unlocked SELECT on SQLite (this project's only configured
-                # database; Django's has_select_for_update feature flag is
-                # False for the sqlite3 backend). A single UPDATE statement's
-                # WHERE-check-and-write is atomic at the database level
-                # regardless of locking/isolation support, so this closes the
-                # race on SQLite and every other backend alike.
-                updated = Product.objects.filter(
-                    pk=product.pk, stock__gte=item.quantity,
-                ).update(stock=F('stock') - item.quantity)
-                if updated == 0:
+                # See products.services.adjust_stock for why this, and not
+                # select_for_update(), is what makes it correct.
+                if not adjust_stock(product.pk, -item.quantity, require_sufficient=True):
                     raise serializers.ValidationError(
                         f'{product.name} no longer has enough stock.'
                     )
@@ -119,6 +109,11 @@ class OrderCancelView(APIView):
         except Order.DoesNotExist:
             raise Http404
 
+        # Fast-fail with a clean error for the common case. Like the equivalent
+        # check in checkout, this is NOT the safety mechanism -- it's an
+        # unlocked read, and two concurrent cancels (a double-submit, a client
+        # retry, two tabs) can both pass it. The claim below is what makes the
+        # transition correct.
         if order.status != Order.PENDING:
             return Response(
                 {'detail': 'Only a pending order can be cancelled.'},
@@ -126,10 +121,24 @@ class OrderCancelView(APIView):
             )
 
         with transaction.atomic():
-            for item in order.items.select_related('product'):
-                item.product.stock += item.quantity
-                item.product.save(update_fields=['stock'])
-            order.status = Order.CANCELLED
-            order.save(update_fields=['status'])
+            # Claim the order with a conditional UPDATE: exactly one concurrent
+            # request can move it out of PENDING, and only the request that
+            # wins the claim goes on to restore stock. Without this, both
+            # requests would run the restore loop and inflate stock by 2x the
+            # order's quantity while the order cancelled only once.
+            claimed = Order.objects.filter(pk=order.pk, status=Order.PENDING).update(
+                status=Order.CANCELLED,
+            )
+            if claimed == 0:
+                return Response(
+                    {'detail': 'Only a pending order can be cancelled.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            for item in order.items.all():
+                # Relative DB-side restore. `item.product.stock += n; save()`
+                # would be a read-modify-write that erases any concurrent
+                # checkout's decrement (see products.services.adjust_stock).
+                adjust_stock(item.product_id, item.quantity)
+            order.refresh_from_db()
 
         return Response(OrderSerializer(order).data)

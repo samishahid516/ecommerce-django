@@ -1,4 +1,5 @@
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from rest_framework import status
@@ -77,6 +78,57 @@ class OrderCheckoutTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(Order.objects.count(), 0)
 
+    def test_order_items_snapshot_price_and_name_at_purchase_time(self):
+        """The headline guarantee: editing a product later must never rewrite
+        what a past order says was bought, for how much."""
+        order_id = self.client.post('/api/orders/', format='json').data['id']
+
+        self.product.name = 'Widget Mk II'
+        self.product.price = Decimal('49.99')
+        self.product.save(update_fields=['name', 'price'])
+
+        response = self.client.get(f'/api/orders/{order_id}/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['items'][0]['product_name'], 'Widget')
+        self.assertEqual(response.data['items'][0]['unit_price'], '9.99')
+        self.assertEqual(response.data['items'][0]['line_total'], '19.98')
+        self.assertEqual(response.data['total'], '19.98')
+
+        item = OrderItem.objects.get(order_id=order_id)
+        self.assertEqual(item.product_name, 'Widget')
+        self.assertEqual(item.unit_price, Decimal('9.99'))
+
+    def test_checkout_with_multiple_products_snapshots_and_decrements_each(self):
+        gadget = Product.objects.create(
+            name='Gadget', slug='gadget', price=Decimal('4.50'), stock=8, active=True,
+        )
+        self.client.post(
+            '/api/cart/items/', {'product_id': gadget.id, 'quantity': 3}, format='json',
+        )
+
+        response = self.client.post('/api/orders/', format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        items = {item['product_name']: item for item in response.data['items']}
+        self.assertEqual(set(items), {'Widget', 'Gadget'})
+        self.assertEqual(items['Widget']['quantity'], 2)
+        self.assertEqual(items['Widget']['unit_price'], '9.99')
+        self.assertEqual(items['Widget']['line_total'], '19.98')
+        self.assertEqual(items['Gadget']['quantity'], 3)
+        self.assertEqual(items['Gadget']['unit_price'], '4.50')
+        self.assertEqual(items['Gadget']['line_total'], '13.50')
+
+        # The order total is the sum of every line, not just the first one.
+        line_totals = sum(Decimal(item['line_total']) for item in response.data['items'])
+        self.assertEqual(Decimal(response.data['total']), line_totals)
+        self.assertEqual(response.data['total'], '33.48')
+
+        self.product.refresh_from_db()
+        gadget.refresh_from_db()
+        self.assertEqual(self.product.stock, 3)
+        self.assertEqual(gadget.stock, 5)
+
 
 class OrderListDetailCancelTests(APITestCase):
     def setUp(self):
@@ -135,11 +187,71 @@ class OrderListDetailCancelTests(APITestCase):
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock, stock_after_order + 1)
 
-    def test_cancel_a_non_pending_order_returns_400(self):
+    def test_cancel_a_non_pending_order_returns_400_and_does_not_restore_again(self):
         order_id = self._place_order(self.user)
         self.client.force_login(self.user)
         self.client.post(f'/api/orders/{order_id}/cancel/')
+        self.product.refresh_from_db()
+        stock_after_first_cancel = self.product.stock
 
         response = self.client.post(f'/api/orders/{order_id}/cancel/')
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, stock_after_first_cancel)
+
+    def test_concurrent_double_cancel_cancels_once_and_restores_stock_once(self):
+        """Two cancels racing on the same order. Both read status == 'pending'
+        and sail past the fast-fail check; only one may actually cancel and
+        restore stock. Without the conditional status claim, both run the
+        restore loop and stock is inflated by 2x the order quantity.
+
+        The interleaving is made deterministic by handing the second request an
+        Order instance whose status was read before the first request committed
+        -- exactly the state a genuinely concurrent request would hold.
+        """
+        order_id = self._place_order(self.user)
+        self.client.force_login(self.user)
+
+        first = self.client.post(f'/api/orders/{order_id}/cancel/')
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.product.refresh_from_db()
+        stock_after_first_cancel = self.product.stock
+
+        stale_order = Order.objects.get(pk=order_id)
+        stale_order.status = Order.PENDING
+        with patch.object(Order.objects, 'get', return_value=stale_order):
+            second = self.client.post(f'/api/orders/{order_id}/cancel/')
+
+        self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, stock_after_first_cancel)
+        self.assertEqual(Order.objects.get(pk=order_id).status, Order.CANCELLED)
+
+    def test_cancel_never_read_modify_writes_a_product_row(self):
+        """`item.product.stock += n; item.product.save()` reads a value and
+        writes back a literal derived from it, so a checkout that commits in
+        between has its decrement erased. The restore must be a DB-side
+        relative UPDATE, which never calls Product.save()."""
+        order_id = self._place_order(self.user)
+        self.client.force_login(self.user)
+
+        with patch.object(Product, 'save', autospec=True) as product_save:
+            response = self.client.post(f'/api/orders/{order_id}/cancel/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        product_save.assert_not_called()
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, 10)
+
+    def test_cancel_404s_for_another_users_order(self):
+        order_id = self._place_order(self.other_user)
+        stock_after_order = Product.objects.get(pk=self.product.pk).stock
+
+        self.client.force_login(self.user)
+        response = self.client.post(f'/api/orders/{order_id}/cancel/')
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(Order.objects.get(pk=order_id).status, Order.PENDING)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, stock_after_order)
