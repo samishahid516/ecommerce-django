@@ -1,8 +1,11 @@
 import { Route, Routes } from 'react-router-dom'
+import AdminLayout from './components/AdminLayout'
 import Header from './components/Header'
+import RequireStaff from './components/RequireStaff'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
 import AccountPage from './pages/AccountPage'
+import AdminDashboardPage from './pages/AdminDashboardPage'
 import CartPage from './pages/CartPage'
 import CheckoutPage from './pages/CheckoutPage'
 import LoginPage from './pages/LoginPage'
@@ -29,6 +32,18 @@ export default function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/account" element={<AccountPage />} />
+              <Route
+                path="/admin/*"
+                element={
+                  <RequireStaff>
+                    <AdminLayout>
+                      <Routes>
+                        <Route path="/" element={<AdminDashboardPage />} />
+                      </Routes>
+                    </AdminLayout>
+                  </RequireStaff>
+                }
+              />
             </Routes>
           </main>
         </div>
