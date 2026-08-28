@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Navigate, useParams } from 'react-router-dom'
 import { cancelOrder, getOrder } from '../api/orders'
+import { useAuth } from '../context/AuthContext'
 
 export default function OrderDetailPage() {
   const { id } = useParams()
+  const { user, status: authStatus } = useAuth()
   const [order, setOrder] = useState(null)
   const [status, setStatus] = useState('loading')
   const [cancelStatus, setCancelStatus] = useState('idle')
   const [error, setError] = useState(null)
 
   useEffect(() => {
+    // Signed-out visitors are redirected below. Fetching anyway would 401 and
+    // land in the catch, telling the visitor "Order not found." -- which is
+    // affirmatively wrong: the order exists, they just aren't signed in.
+    if (!user) return
     setStatus('loading')
     getOrder(id)
       .then((data) => {
@@ -17,8 +23,13 @@ export default function OrderDetailPage() {
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
-  }, [id])
+  }, [id, user])
 
+  if (authStatus === 'loading') return <p className="status status-loading">Loading order…</p>
+  if (authStatus === 'ready' && !user) return <Navigate to="/login" replace />
+  if (authStatus === 'error') {
+    return <p className="status status-error">Couldn't load your account. Please try again.</p>
+  }
   if (status === 'loading') return <p className="status status-loading">Loading order…</p>
   if (status === 'error') return <p className="status status-error">Order not found.</p>
 
@@ -39,6 +50,7 @@ export default function OrderDetailPage() {
   return (
     <article className="order-detail">
       <h2>Order #{order.id}</h2>
+      <p className="order-date">Placed {new Date(order.created_at).toLocaleDateString()}</p>
       <span className={`order-status order-status-${order.status}`}>{order.status}</span>
 
       <ul className="order-items">
