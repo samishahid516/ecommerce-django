@@ -772,3 +772,20 @@ button {
   height: auto;
   margin-top: 1rem;
 }
+
+/* Admin orders */
+
+.admin-order-row-link {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  color: inherit;
+}
+
+.admin-order-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}

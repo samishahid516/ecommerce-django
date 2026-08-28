@@ -6,6 +6,8 @@ import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
 import AccountPage from './pages/AccountPage'
 import AdminDashboardPage from './pages/AdminDashboardPage'
+import AdminOrderDetailPage from './pages/AdminOrderDetailPage'
+import AdminOrdersPage from './pages/AdminOrdersPage'
 import CartPage from './pages/CartPage'
 import CheckoutPage from './pages/CheckoutPage'
 import LoginPage from './pages/LoginPage'
@@ -39,6 +41,8 @@ export default function App() {
                     <AdminLayout>
                       <Routes>
                         <Route path="/" element={<AdminDashboardPage />} />
+                        <Route path="orders" element={<AdminOrdersPage />} />
+                        <Route path="orders/:id" element={<AdminOrderDetailPage />} />
                       </Routes>
                     </AdminLayout>
                   </RequireStaff>
