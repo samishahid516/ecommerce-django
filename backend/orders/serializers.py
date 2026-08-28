@@ -34,3 +34,10 @@ class OrderSerializer(serializers.ModelSerializer):
 
     def get_total(self, obj):
         return money(obj.total)
+
+
+class AdminOrderSerializer(OrderSerializer):
+    user_email = serializers.EmailField(source='user.email', read_only=True)
+
+    class Meta(OrderSerializer.Meta):
+        fields = OrderSerializer.Meta.fields + ['user_email']

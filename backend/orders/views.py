@@ -2,9 +2,10 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.http import Http404
+from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
-from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveAPIView
+from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -13,7 +14,7 @@ from cart.services import get_or_create_cart
 from products.services import adjust_stock
 
 from .models import Order, OrderItem
-from .serializers import OrderSerializer
+from .serializers import AdminOrderSerializer, OrderSerializer
 from .services import OrderNotPendingError, cancel_order
 
 
@@ -119,3 +120,47 @@ class OrderCancelView(APIView):
             )
 
         return Response(OrderSerializer(order).data)
+
+
+class AdminOrderListView(ListAPIView):
+    queryset = Order.objects.all().order_by('-created_at')
+    serializer_class = AdminOrderSerializer
+    permission_classes = [IsAdminUser]
+
+
+class AdminOrderDetailView(RetrieveAPIView):
+    queryset = Order.objects.all()
+    serializer_class = AdminOrderSerializer
+    permission_classes = [IsAdminUser]
+
+
+class AdminOrderDeliverView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        order = get_object_or_404(Order, pk=pk)
+        claimed = Order.objects.filter(pk=order.pk, status=Order.PENDING).update(
+            status=Order.DELIVERED,
+        )
+        if claimed == 0:
+            return Response(
+                {'detail': 'Only a pending order can be marked delivered.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        order.refresh_from_db()
+        return Response(AdminOrderSerializer(order).data)
+
+
+class AdminOrderCancelView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        order = get_object_or_404(Order, pk=pk)
+        try:
+            order = cancel_order(order)
+        except OrderNotPendingError:
+            return Response(
+                {'detail': 'Only a pending order can be cancelled.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(AdminOrderSerializer(order).data)

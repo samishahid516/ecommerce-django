@@ -324,3 +324,96 @@ class CancelOrderServiceTests(TestCase):
 
         with self.assertRaises(OrderNotPendingError):
             cancel_order(self.order)
+
+
+class AdminOrderTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username='staffer', email='staffer@example.com', password='testpass123', is_staff=True,
+        )
+        self.customer = User.objects.create_user(
+            username='shopper', email='shopper@example.com', password='testpass123',
+        )
+        self.other_customer = User.objects.create_user(
+            username='other', email='other@example.com', password='testpass123',
+        )
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=10, active=True,
+        )
+        self.order = Order.objects.create(
+            user=self.customer, address_line1='123 Main St', city='Lahore',
+            postal_code='54000', country='Pakistan', total=Decimal('19.98'),
+        )
+        OrderItem.objects.create(
+            order=self.order, product=self.product, product_name='Widget',
+            unit_price=Decimal('9.99'), quantity=2,
+        )
+
+    def test_non_staff_cannot_list_admin_orders(self):
+        self.client.force_login(self.customer)
+        response = self.client.get('/api/admin/orders/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_anonymous_cannot_list_admin_orders(self):
+        response = self.client.get('/api/admin/orders/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_staff_sees_orders_across_all_users(self):
+        other_order = Order.objects.create(
+            user=self.other_customer, address_line1='1 X St', city='X',
+            postal_code='11111', country='X', total=Decimal('9.99'),
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get('/api/admin/orders/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {row['id'] for row in response.data['results']}
+        self.assertEqual(ids, {self.order.id, other_order.id})
+
+    def test_admin_order_list_includes_user_email(self):
+        self.client.force_login(self.staff)
+        response = self.client.get('/api/admin/orders/')
+        self.assertEqual(response.data['results'][0]['user_email'], 'shopper@example.com')
+
+    def test_staff_can_view_any_orders_detail(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(f'/api/admin/orders/{self.order.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['user_email'], 'shopper@example.com')
+
+    def test_staff_can_mark_pending_order_delivered(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(f'/api/admin/orders/{self.order.id}/deliver/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'delivered')
+
+    def test_delivering_a_non_pending_order_returns_400(self):
+        self.order.status = Order.CANCELLED
+        self.order.save(update_fields=['status'])
+        self.client.force_login(self.staff)
+
+        response = self.client.post(f'/api/admin/orders/{self.order.id}/deliver/')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_staff_can_cancel_any_users_pending_order_and_stock_is_restored(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(f'/api/admin/orders/{self.order.id}/cancel/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'cancelled')
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, 12)
+
+    def test_non_staff_cannot_deliver_or_cancel(self):
+        self.client.force_login(self.customer)
+
+        deliver_response = self.client.post(f'/api/admin/orders/{self.order.id}/deliver/')
+        cancel_response = self.client.post(f'/api/admin/orders/{self.order.id}/cancel/')
+
+        self.assertIn(deliver_response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+        self.assertIn(cancel_response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
