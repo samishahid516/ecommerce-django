@@ -1,11 +1,22 @@
+import io
 from decimal import Decimal
 
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from PIL import Image
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from .models import Product
 from .services import adjust_stock
+
+
+def make_image_file(name='test.png'):
+    """A minimal real PNG, so ImageField validation accepts it."""
+    buffer = io.BytesIO()
+    Image.new('RGB', (1, 1), color='red').save(buffer, format='PNG')
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type='image/png')
 
 
 class ProductListTests(APITestCase):
@@ -82,3 +93,83 @@ class AdjustStockTests(TestCase):
         missing_pk = self.product.pk
         self.product.delete()
         self.assertFalse(adjust_stock(missing_pk, 1))
+
+
+class AdminProductTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username='staffer', email='staffer@example.com', password='testpass123', is_staff=True,
+        )
+        self.customer = User.objects.create_user(
+            username='shopper', email='shopper@example.com', password='testpass123',
+        )
+        self.inactive_product = Product.objects.create(
+            name='Hidden Item', slug='hidden-item', price=Decimal('5.00'), stock=0, active=False,
+        )
+
+    def test_non_staff_cannot_list_admin_products(self):
+        self.client.force_login(self.customer)
+        response = self.client.get('/api/admin/products/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_admin_list_includes_inactive_products(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get('/api/admin/products/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        slugs = [row['slug'] for row in response.data['results']]
+        self.assertIn('hidden-item', slugs)
+
+    def test_staff_can_create_a_product(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post('/api/admin/products/', {
+            'name': 'Gadget', 'description': 'A fine gadget.', 'price': '19.99', 'stock': 10, 'active': True,
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['slug'], 'gadget')
+
+    def test_creating_a_product_with_a_duplicate_explicit_slug_returns_400(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post('/api/admin/products/', {
+            'name': 'Another Hidden Item', 'slug': 'hidden-item', 'price': '5.00', 'stock': 1,
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_staff_can_create_a_product_with_an_uploaded_image(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post('/api/admin/products/', {
+            'name': 'Photographed Gadget', 'price': '19.99', 'stock': 10,
+            'image': make_image_file(),
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['image'])
+
+    def test_staff_can_edit_a_product(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.patch(
+            f'/api/admin/products/{self.inactive_product.id}/',
+            {'stock': 5, 'active': True},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.inactive_product.refresh_from_db()
+        self.assertEqual(self.inactive_product.stock, 5)
+        self.assertTrue(self.inactive_product.active)
+
+    def test_non_staff_cannot_edit_a_product(self):
+        self.client.force_login(self.customer)
+
+        response = self.client.patch(
+            f'/api/admin/products/{self.inactive_product.id}/', {'stock': 5}, format='multipart',
+        )
+
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
