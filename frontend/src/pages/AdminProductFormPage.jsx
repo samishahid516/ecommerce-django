@@ -11,6 +11,7 @@ export default function AdminProductFormPage() {
   const isEditing = Boolean(id)
   const navigate = useNavigate()
   const [form, setForm] = useState(BLANK_FORM)
+  const [original, setOriginal] = useState(null)
   const [imageFile, setImageFile] = useState(null)
   const [status, setStatus] = useState(isEditing ? 'loading' : 'ready')
   const [saving, setSaving] = useState(false)
@@ -20,14 +21,16 @@ export default function AdminProductFormPage() {
     if (!isEditing) return
     getAdminProduct(id)
       .then((product) => {
-        setForm({
+        const loaded = {
           name: product.name,
           slug: product.slug,
           description: product.description,
           price: product.price,
           stock: String(product.stock),
           active: product.active,
-        })
+        }
+        setForm(loaded)
+        setOriginal(loaded)
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
@@ -47,12 +50,27 @@ export default function AdminProductFormPage() {
     setError(null)
 
     const formData = new FormData()
-    formData.append('name', form.name)
-    if (form.slug) formData.append('slug', form.slug)
-    formData.append('description', form.description)
-    formData.append('price', form.price)
-    formData.append('stock', form.stock)
-    formData.append('active', form.active ? 'true' : 'false')
+    if (isEditing) {
+      // Only send fields the staffer actually changed. Sending every field
+      // back unconditionally (including `stock`) would silently overwrite a
+      // concurrent stock decrement from `adjust_stock` -- the one place in
+      // the codebase this data is authoritatively written.
+      if (original.name !== form.name) formData.append('name', form.name)
+      if (original.slug !== form.slug && form.slug) formData.append('slug', form.slug)
+      if (original.description !== form.description) formData.append('description', form.description)
+      if (original.price !== form.price) formData.append('price', form.price)
+      if (String(original.stock) !== form.stock) formData.append('stock', form.stock)
+      if (Boolean(original.active) !== Boolean(form.active)) {
+        formData.append('active', form.active ? 'true' : 'false')
+      }
+    } else {
+      formData.append('name', form.name)
+      if (form.slug) formData.append('slug', form.slug)
+      formData.append('description', form.description)
+      formData.append('price', form.price)
+      formData.append('stock', form.stock)
+      formData.append('active', form.active ? 'true' : 'false')
+    }
     if (imageFile) formData.append('image', imageFile)
 
     const save = isEditing ? updateAdminProduct(id, formData) : createAdminProduct(formData)
