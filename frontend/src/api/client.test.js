@@ -87,4 +87,17 @@ describe('apiFetch', () => {
 
     expect(global.fetch.mock.calls[0][0]).toBe('http://localhost:8000/api/products/?page=2')
   })
+
+  it('does not set a JSON Content-Type when the body is FormData', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 201, json: async () => ({ id: 1 }) })
+
+    const formData = new FormData()
+    formData.append('name', 'Widget')
+
+    await apiFetch('/admin/products/', { method: 'POST', body: formData })
+
+    const [, requestOptions] = global.fetch.mock.calls[0]
+    expect(requestOptions.headers['Content-Type']).toBeUndefined()
+    expect(requestOptions.body).toBe(formData)
+  })
 })
