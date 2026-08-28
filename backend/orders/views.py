@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from account.models import Profile
 from cart.services import get_or_create_cart
+from products.models import Product
 
 from .models import Order, OrderItem
 from .serializers import OrderSerializer
@@ -43,15 +44,28 @@ class OrderListCreateView(ListCreateAPIView):
         if not items:
             raise serializers.ValidationError('Your cart is empty.')
 
-        for item in items:
-            if item.quantity > item.product.stock:
-                raise serializers.ValidationError(
-                    f'{item.product.name} only has {item.product.stock} left in stock.'
-                )
-
         with transaction.atomic():
+            # Lock each product row before checking/decrementing stock, so a
+            # concurrent checkout for the same product has to wait for the
+            # lock rather than racing past a stale (pre-lock) stock read.
+            # All subsequent reads/writes of stock/price go through these
+            # locked instances, never the pre-lock `item.product`.
+            locked_products = {
+                p.pk: p for p in Product.objects.select_for_update().filter(
+                    pk__in=[item.product_id for item in items]
+                )
+            }
+
+            for item in items:
+                product = locked_products[item.product_id]
+                if item.quantity > product.stock:
+                    raise serializers.ValidationError(
+                        f'{product.name} only has {product.stock} left in stock.'
+                    )
+
             total = sum(
-                (item.product.price * item.quantity for item in items), Decimal('0.00'),
+                (locked_products[item.product_id].price * item.quantity for item in items),
+                Decimal('0.00'),
             )
             order = Order.objects.create(
                 user=request.user,
@@ -65,15 +79,16 @@ class OrderListCreateView(ListCreateAPIView):
                 total=total,
             )
             for item in items:
+                product = locked_products[item.product_id]
                 OrderItem.objects.create(
                     order=order,
-                    product=item.product,
-                    product_name=item.product.name,
-                    unit_price=item.product.price,
+                    product=product,
+                    product_name=product.name,
+                    unit_price=product.price,
                     quantity=item.quantity,
                 )
-                item.product.stock -= item.quantity
-                item.product.save(update_fields=['stock'])
+                product.stock -= item.quantity
+                product.save(update_fields=['stock'])
             cart.items.all().delete()
 
         return order
