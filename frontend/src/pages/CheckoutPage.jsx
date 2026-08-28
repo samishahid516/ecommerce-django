@@ -15,6 +15,15 @@ export default function CheckoutPage() {
   if (authStatus === 'loading' || cartStatus === 'loading') {
     return <p className="status status-loading">Loading checkout…</p>
   }
+  if (authStatus === 'error') {
+    return <p className="status status-error">Couldn't load your account. Please try again.</p>
+  }
+  // A failed cart fetch leaves CartContext holding its default empty cart, so
+  // this must come before the empty-cart branch below -- otherwise a network
+  // failure tells someone their basket is gone right as they try to pay.
+  if (cartStatus === 'error') {
+    return <p className="status status-error">Couldn't load your cart. Please try again.</p>
+  }
   if (cart.items.length === 0) return <p className="status">Your cart is empty.</p>
 
   const hasAddress = Boolean(user?.address_line1 && user?.city && user?.postal_code && user?.country)

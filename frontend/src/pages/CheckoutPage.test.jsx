@@ -81,4 +81,31 @@ describe('CheckoutPage', () => {
     expect(screen.getByRole('button', { name: 'Place Order' })).toBeDisabled()
     expect(screen.getByRole('link', { name: 'Add one' })).toBeInTheDocument()
   })
+
+  it('reports a failed cart fetch as an error, not as an empty cart', async () => {
+    // CartContext keeps its default empty cart when the fetch fails, so the
+    // empty-cart branch would otherwise tell the shopper their basket is gone.
+    cartApi.getCart.mockRejectedValue(new Error('network error'))
+
+    renderCheckoutPage()
+
+    expect(await screen.findByText(/couldn't load your cart/i)).toBeInTheDocument()
+    expect(screen.queryByText('Your cart is empty.')).not.toBeInTheDocument()
+  })
+
+  it('shows an error when the profile fetch fails', async () => {
+    accountApi.getProfile.mockRejectedValue(new Error('network error'))
+
+    renderCheckoutPage()
+
+    expect(await screen.findByText(/couldn't load your account/i)).toBeInTheDocument()
+  })
+
+  it('shows the empty-cart message when the cart really is empty', async () => {
+    cartApi.getCart.mockResolvedValue({ items: [], total: '0.00' })
+
+    renderCheckoutPage()
+
+    expect(await screen.findByText('Your cart is empty.')).toBeInTheDocument()
+  })
 })
