@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import F
 from django.http import Http404
 from rest_framework import serializers, status
 from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
@@ -44,28 +45,19 @@ class OrderListCreateView(ListCreateAPIView):
         if not items:
             raise serializers.ValidationError('Your cart is empty.')
 
-        with transaction.atomic():
-            # Lock each product row before checking/decrementing stock, so a
-            # concurrent checkout for the same product has to wait for the
-            # lock rather than racing past a stale (pre-lock) stock read.
-            # All subsequent reads/writes of stock/price go through these
-            # locked instances, never the pre-lock `item.product`.
-            locked_products = {
-                p.pk: p for p in Product.objects.select_for_update().filter(
-                    pk__in=[item.product_id for item in items]
+        # Fast-fail with a clean error for the common case. This is NOT the
+        # safety mechanism against concurrent checkouts (see below) -- it's
+        # just a cheap upfront check so an obviously-doomed request doesn't
+        # even open a transaction.
+        for item in items:
+            if item.quantity > item.product.stock:
+                raise serializers.ValidationError(
+                    f'{item.product.name} only has {item.product.stock} left in stock.'
                 )
-            }
 
-            for item in items:
-                product = locked_products[item.product_id]
-                if item.quantity > product.stock:
-                    raise serializers.ValidationError(
-                        f'{product.name} only has {product.stock} left in stock.'
-                    )
-
+        with transaction.atomic():
             total = sum(
-                (locked_products[item.product_id].price * item.quantity for item in items),
-                Decimal('0.00'),
+                (item.product.price * item.quantity for item in items), Decimal('0.00'),
             )
             order = Order.objects.create(
                 user=request.user,
@@ -79,7 +71,25 @@ class OrderListCreateView(ListCreateAPIView):
                 total=total,
             )
             for item in items:
-                product = locked_products[item.product_id]
+                product = item.product
+                # Atomic conditional decrement: only succeeds if stock is
+                # still sufficient AT THE MOMENT OF THE UPDATE, closing the
+                # TOCTOU race between the upfront check above and this write.
+                # This is what actually guarantees correctness -- not
+                # select_for_update(), which silently degrades to a plain
+                # unlocked SELECT on SQLite (this project's only configured
+                # database; Django's has_select_for_update feature flag is
+                # False for the sqlite3 backend). A single UPDATE statement's
+                # WHERE-check-and-write is atomic at the database level
+                # regardless of locking/isolation support, so this closes the
+                # race on SQLite and every other backend alike.
+                updated = Product.objects.filter(
+                    pk=product.pk, stock__gte=item.quantity,
+                ).update(stock=F('stock') - item.quantity)
+                if updated == 0:
+                    raise serializers.ValidationError(
+                        f'{product.name} no longer has enough stock.'
+                    )
                 OrderItem.objects.create(
                     order=order,
                     product=product,
@@ -87,8 +97,6 @@ class OrderListCreateView(ListCreateAPIView):
                     unit_price=product.price,
                     quantity=item.quantity,
                 )
-                product.stock -= item.quantity
-                product.save(update_fields=['stock'])
             cart.items.all().delete()
 
         return order
