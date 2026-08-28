@@ -374,6 +374,10 @@ class AdminCustomerListTests(APITestCase):
         response = self.client.get('/api/admin/customers/')
         self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
 
+    def test_anonymous_cannot_list_customers(self):
+        response = self.client.get('/api/admin/customers/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
     def test_staff_only_customer_excluded_from_customer_list(self):
         self.client.force_login(self.staff)
         response = self.client.get('/api/admin/customers/')

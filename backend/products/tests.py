@@ -174,6 +174,19 @@ class AdminProductTests(APITestCase):
 
         self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
 
+    def test_non_staff_cannot_create_a_product(self):
+        self.client.force_login(self.customer)
+
+        response = self.client.post('/api/admin/products/', {
+            'name': 'Gadget', 'price': '19.99', 'stock': 10,
+        }, format='multipart')
+
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_anonymous_cannot_list_admin_products(self):
+        response = self.client.get('/api/admin/products/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
     def test_blanking_slug_on_patch_backfills_a_generated_slug_instead_of_saving_blank(self):
         self.client.force_login(self.staff)
 

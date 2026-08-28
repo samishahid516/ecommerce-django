@@ -382,6 +382,15 @@ class AdminOrderTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['user_email'], 'shopper@example.com')
 
+    def test_non_staff_cannot_view_admin_order_detail(self):
+        self.client.force_login(self.customer)
+        response = self.client.get(f'/api/admin/orders/{self.order.id}/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_anonymous_cannot_view_admin_order_detail(self):
+        response = self.client.get(f'/api/admin/orders/{self.order.id}/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
     def test_staff_can_mark_pending_order_delivered(self):
         self.client.force_login(self.staff)
 
@@ -431,6 +440,10 @@ class AdminStatsTests(APITestCase):
 
     def test_non_staff_cannot_view_stats(self):
         self.client.force_login(self.customer)
+        response = self.client.get('/api/admin/stats/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_anonymous_cannot_view_stats(self):
         response = self.client.get('/api/admin/stats/')
         self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
 
