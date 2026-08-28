@@ -417,3 +417,55 @@ class AdminOrderTests(APITestCase):
 
         self.assertIn(deliver_response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
         self.assertIn(cancel_response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+
+class AdminStatsTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username='staffer', email='staffer@example.com', password='testpass123', is_staff=True,
+        )
+        self.customer = User.objects.create_user(username='shopper', password='testpass123')
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=10, active=True,
+        )
+
+    def test_non_staff_cannot_view_stats(self):
+        self.client.force_login(self.customer)
+        response = self.client.get('/api/admin/stats/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_total_sales_excludes_cancelled_orders(self):
+        Order.objects.create(
+            user=self.customer, address_line1='123 Main St', city='Lahore',
+            postal_code='54000', country='Pakistan', total=Decimal('19.98'),
+        )
+        Order.objects.create(
+            user=self.customer, address_line1='123 Main St', city='Lahore',
+            postal_code='54000', country='Pakistan', total=Decimal('9.99'), status=Order.CANCELLED,
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get('/api/admin/stats/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['total_sales'], '19.98')
+        self.assertEqual(response.data['total_orders'], 2)
+
+    def test_total_products_and_customers_counts(self):
+        Product.objects.create(name='Gadget', slug='gadget', price=Decimal('4.99'), stock=1, active=True)
+        self.client.force_login(self.staff)
+
+        response = self.client.get('/api/admin/stats/')
+
+        self.assertEqual(response.data['total_products'], 2)
+        self.assertEqual(response.data['total_customers'], 1)
+
+    def test_revenue_series_has_14_contiguous_days_including_gap_days(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get('/api/admin/stats/')
+
+        series = response.data['revenue_series']
+        self.assertEqual(len(series), 14)
+        # No orders were placed, so every day is a real zero, not omitted.
+        self.assertTrue(all(day['revenue'] == '0.00' and day['order_count'] == 0 for day in series))

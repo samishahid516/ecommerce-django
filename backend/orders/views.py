@@ -1,8 +1,13 @@
+from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib.auth.models import User
 from django.db import transaction
+from django.db.models import Count, Q, Sum
+from django.db.models.functions import TruncDate
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveAPIView
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
@@ -10,7 +15,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from account.models import Profile
+from cart.serializers import money
 from cart.services import get_or_create_cart
+from products.models import Product
 from products.services import adjust_stock
 
 from .models import Order, OrderItem
@@ -164,3 +171,46 @@ class AdminOrderCancelView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(AdminOrderSerializer(order).data)
+
+
+class AdminStatsView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        non_cancelled = Order.objects.exclude(status=Order.CANCELLED)
+
+        total_sales = non_cancelled.aggregate(total=Sum('total'))['total'] or 0
+        total_orders = Order.objects.count()
+        total_products = Product.objects.count()
+        total_customers = User.objects.filter(is_staff=False).count()
+
+        today = timezone.localdate()
+        start = today - timedelta(days=13)
+
+        by_day = {
+            row['day']: row
+            for row in Order.objects.filter(created_at__date__gte=start).annotate(
+                day=TruncDate('created_at'),
+            ).values('day').annotate(
+                revenue=Sum('total', filter=~Q(status=Order.CANCELLED)),
+                order_count=Count('id'),
+            )
+        }
+
+        revenue_series = []
+        for offset in range(14):
+            day = start + timedelta(days=offset)
+            row = by_day.get(day)
+            revenue_series.append({
+                'date': day.isoformat(),
+                'revenue': money(row['revenue']) if row and row['revenue'] else '0.00',
+                'order_count': row['order_count'] if row else 0,
+            })
+
+        return Response({
+            'total_sales': money(total_sales),
+            'total_orders': total_orders,
+            'total_products': total_products,
+            'total_customers': total_customers,
+            'revenue_series': revenue_series,
+        })

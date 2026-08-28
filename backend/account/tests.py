@@ -7,6 +7,8 @@ from rest_framework.test import APIClient, APITestCase
 from cart.models import Cart
 from products.models import Product
 
+from orders.models import Order
+
 from .models import Profile
 
 
@@ -352,3 +354,48 @@ class CartMergeOnLoginEndpointTests(APITestCase):
         new_user = User.objects.get(email='new-shopper@example.com')
         new_user_cart = Cart.objects.get(user=new_user)
         self.assertEqual(new_user_cart.items.get(product=self.product).quantity, 1)
+
+
+class AdminCustomerListTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username='staffer', email='staffer@example.com', password='testpass123', is_staff=True,
+        )
+        self.customer = User.objects.create_user(
+            username='shopper', email='shopper@example.com', password='testpass123',
+            first_name='Sami', last_name='Shahid',
+        )
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=10, active=True,
+        )
+
+    def test_non_staff_cannot_list_customers(self):
+        self.client.force_login(self.customer)
+        response = self.client.get('/api/admin/customers/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_staff_only_customer_excluded_from_customer_list(self):
+        self.client.force_login(self.staff)
+        response = self.client.get('/api/admin/customers/')
+        emails = [row['email'] for row in response.data['results']]
+        self.assertNotIn('staffer@example.com', emails)
+        self.assertIn('shopper@example.com', emails)
+
+    def test_customer_row_reports_correct_order_count_and_total_spent(self):
+        order1 = Order.objects.create(
+            user=self.customer, address_line1='123 Main St', city='Lahore',
+            postal_code='54000', country='Pakistan', total=Decimal('19.98'),
+        )
+        Order.objects.create(
+            user=self.customer, address_line1='123 Main St', city='Lahore',
+            postal_code='54000', country='Pakistan', total=Decimal('9.99'), status=Order.CANCELLED,
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get('/api/admin/customers/')
+
+        row = next(row for row in response.data['results'] if row['email'] == 'shopper@example.com')
+        self.assertEqual(row['name'], 'Sami Shahid')
+        self.assertEqual(row['order_count'], 2)
+        # Only the non-cancelled order counts toward total_spent.
+        self.assertEqual(row['total_spent'], '19.98')

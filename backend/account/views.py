@@ -1,14 +1,18 @@
 from django.contrib.auth import login as auth_login, logout as auth_logout
+from django.contrib.auth.models import User
+from django.db.models import Count, Q, Sum
 from django.middleware.csrf import get_token
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.generics import ListAPIView
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cart.services import merge_session_cart_into_user
+from orders.models import Order
 
 from .models import Profile
-from .serializers import LoginSerializer, ProfileSerializer, RegisterSerializer
+from .serializers import AdminCustomerSerializer, LoginSerializer, ProfileSerializer, RegisterSerializer
 
 
 class CsrfView(APIView):
@@ -72,3 +76,14 @@ class ProfileView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
+
+
+class AdminCustomerListView(ListAPIView):
+    serializer_class = AdminCustomerSerializer
+    permission_classes = [IsAdminUser]
+
+    def get_queryset(self):
+        return User.objects.filter(is_staff=False).annotate(
+            order_count=Count('orders'),
+            total_spent=Sum('orders__total', filter=~Q(orders__status=Order.CANCELLED)),
+        ).order_by('-date_joined')

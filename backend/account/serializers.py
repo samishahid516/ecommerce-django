@@ -7,6 +7,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
+from cart.serializers import money
+
 from .models import Profile
 
 # django.contrib.auth.models.User caps first_name/last_name at 150 chars each.
@@ -143,3 +145,18 @@ class ProfileSerializer(serializers.ModelSerializer):
             instance.user.last_name = last_name[:NAME_MAX_LENGTH]
             instance.user.save(update_fields=['first_name', 'last_name'])
         return super().update(instance, validated_data)
+
+
+class AdminCustomerSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.SerializerMethodField()
+    email = serializers.EmailField()
+    date_joined = serializers.DateTimeField()
+    order_count = serializers.IntegerField()
+    total_spent = serializers.SerializerMethodField()
+
+    def get_name(self, obj):
+        return f'{obj.first_name} {obj.last_name}'.strip()
+
+    def get_total_spent(self, obj):
+        return money(obj.total_spent or 0)
