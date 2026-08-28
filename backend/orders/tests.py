@@ -290,3 +290,37 @@ class OrderAdminTests(TestCase):
 
         self.assertIn('status', self.admin.get_readonly_fields(self.request, self.order))
         self.assertNotIn('status', self.admin.get_readonly_fields(self.request, None))
+
+
+class CancelOrderServiceTests(TestCase):
+    def setUp(self):
+        self.product = Product.objects.create(
+            name='Widget', slug='widget', price=Decimal('9.99'), stock=5, active=True,
+        )
+        self.user = User.objects.create_user(username='shopper', password='testpass123')
+        self.order = Order.objects.create(
+            user=self.user, address_line1='123 Main St', city='Lahore',
+            postal_code='54000', country='Pakistan', total=Decimal('19.98'),
+        )
+        OrderItem.objects.create(
+            order=self.order, product=self.product, product_name='Widget',
+            unit_price=Decimal('9.99'), quantity=2,
+        )
+
+    def test_cancel_order_restores_stock_and_sets_cancelled(self):
+        from .services import cancel_order
+
+        updated = cancel_order(self.order)
+
+        self.assertEqual(updated.status, Order.CANCELLED)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, 7)
+
+    def test_cancel_order_raises_when_not_pending(self):
+        from .services import OrderNotPendingError, cancel_order
+
+        self.order.status = Order.DELIVERED
+        self.order.save(update_fields=['status'])
+
+        with self.assertRaises(OrderNotPendingError):
+            cancel_order(self.order)

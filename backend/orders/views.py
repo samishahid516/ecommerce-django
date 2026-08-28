@@ -14,6 +14,7 @@ from products.services import adjust_stock
 
 from .models import Order, OrderItem
 from .serializers import OrderSerializer
+from .services import OrderNotPendingError, cancel_order
 
 
 def _shipping_name(user):
@@ -109,36 +110,12 @@ class OrderCancelView(APIView):
         except Order.DoesNotExist:
             raise Http404
 
-        # Fast-fail with a clean error for the common case. Like the equivalent
-        # check in checkout, this is NOT the safety mechanism -- it's an
-        # unlocked read, and two concurrent cancels (a double-submit, a client
-        # retry, two tabs) can both pass it. The claim below is what makes the
-        # transition correct.
-        if order.status != Order.PENDING:
+        try:
+            order = cancel_order(order)
+        except OrderNotPendingError:
             return Response(
                 {'detail': 'Only a pending order can be cancelled.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        with transaction.atomic():
-            # Claim the order with a conditional UPDATE: exactly one concurrent
-            # request can move it out of PENDING, and only the request that
-            # wins the claim goes on to restore stock. Without this, both
-            # requests would run the restore loop and inflate stock by 2x the
-            # order's quantity while the order cancelled only once.
-            claimed = Order.objects.filter(pk=order.pk, status=Order.PENDING).update(
-                status=Order.CANCELLED,
-            )
-            if claimed == 0:
-                return Response(
-                    {'detail': 'Only a pending order can be cancelled.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            for item in order.items.all():
-                # Relative DB-side restore. `item.product.stock += n; save()`
-                # would be a read-modify-write that erases any concurrent
-                # checkout's decrement (see products.services.adjust_stock).
-                adjust_stock(item.product_id, item.quantity)
-            order.refresh_from_db()
 
         return Response(OrderSerializer(order).data)

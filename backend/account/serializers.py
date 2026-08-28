@@ -101,10 +101,14 @@ class LoginSerializer(serializers.Serializer):
 class ProfileSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     email = serializers.EmailField(source='user.email', read_only=True)
+    is_staff = serializers.BooleanField(source='user.is_staff', read_only=True)
 
     class Meta:
         model = Profile
-        fields = ['name', 'email', 'phone', 'address_line1', 'address_line2', 'city', 'postal_code', 'country']
+        fields = [
+            'name', 'email', 'is_staff', 'phone', 'address_line1', 'address_line2',
+            'city', 'postal_code', 'country',
+        ]
 
     def get_name(self, obj):
         # Falls back to '' rather than `obj.user.username`: the internal

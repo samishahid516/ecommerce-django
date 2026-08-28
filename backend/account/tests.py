@@ -295,6 +295,29 @@ class CsrfEnforcementTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
 
+class ProfileStaffFieldTests(APITestCase):
+    def test_profile_reports_is_staff_true_for_staff_user(self):
+        user = User.objects.create_user(
+            username='staffer', email='staffer@example.com', password='testpass123', is_staff=True,
+        )
+        self.client.force_login(user)
+
+        response = self.client.get('/api/account/profile/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['is_staff'])
+
+    def test_profile_reports_is_staff_false_for_regular_user(self):
+        user = User.objects.create_user(
+            username='shopper', email='shopper@example.com', password='testpass123',
+        )
+        self.client.force_login(user)
+
+        response = self.client.get('/api/account/profile/')
+
+        self.assertFalse(response.data['is_staff'])
+
+
 class CartMergeOnLoginEndpointTests(APITestCase):
     def setUp(self):
         self.product = Product.objects.create(
