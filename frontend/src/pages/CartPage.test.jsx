@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import * as cartApi from '../api/cart'
 import { CartProvider } from '../context/CartContext'
@@ -13,9 +14,11 @@ const loadedCart = {
 
 function renderCartPage() {
   return render(
-    <CartProvider>
-      <CartPage />
-    </CartProvider>,
+    <MemoryRouter>
+      <CartProvider>
+        <CartPage />
+      </CartProvider>
+    </MemoryRouter>,
   )
 }
 
@@ -63,5 +66,14 @@ describe('CartPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Request failed with status 500',
     )
+  })
+
+  it('shows a Checkout link when the cart has items', async () => {
+    cartApi.getCart.mockResolvedValue(loadedCart)
+
+    renderCartPage()
+    await screen.findByText('Widget')
+
+    expect(screen.getByRole('link', { name: 'Checkout' })).toHaveAttribute('href', '/checkout')
   })
 })

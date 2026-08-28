@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import CartItemRow from '../components/CartItemRow'
 import { useCart } from '../context/CartContext'
 
@@ -33,6 +34,9 @@ export default function CartPage() {
       </ul>
       <div className="cart-summary">
         <p className="cart-total">Total: ${cart.total}</p>
+        <Link to="/checkout" className="btn btn-primary">
+          Checkout
+        </Link>
       </div>
       {mutationError && <p role="alert">{mutationError}</p>}
     </>
