@@ -1,13 +1,16 @@
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import User
+from django.test import RequestFactory, TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from account.models import Profile
 from products.models import Product
 
+from .admin import OrderAdmin, OrderItemInline
 from .models import Order, OrderItem
 
 
@@ -255,3 +258,35 @@ class OrderListDetailCancelTests(APITestCase):
         self.assertEqual(Order.objects.get(pk=order_id).status, Order.PENDING)
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock, stock_after_order)
+
+
+class OrderAdminTests(TestCase):
+    def setUp(self):
+        self.admin = OrderAdmin(Order, AdminSite())
+        self.request = RequestFactory().get('/admin/orders/order/')
+        self.request.user = User.objects.create_superuser(
+            username='staff', email='staff@example.com', password='testpass123',
+        )
+        self.order = Order.objects.create(
+            user=self.request.user, address_line1='123 Main St', city='Lahore',
+            postal_code='54000', country='Pakistan', total=Decimal('9.99'),
+        )
+
+    def test_line_items_cannot_be_deleted_from_the_inline(self):
+        # Deleting a line item would desync the stored Order.total.
+        self.assertFalse(OrderItemInline.can_delete)
+
+    def test_status_dropdown_does_not_offer_cancelled(self):
+        # Cancelling must restore stock, which only OrderCancelView does.
+        field = self.admin.get_form(self.request, self.order).base_fields['status']
+        values = [value for value, _ in field.choices if value]
+        self.assertIn(Order.PENDING, values)
+        self.assertIn(Order.DELIVERED, values)
+        self.assertNotIn(Order.CANCELLED, values)
+
+    def test_status_is_read_only_for_an_already_cancelled_order(self):
+        self.order.status = Order.CANCELLED
+        self.order.save(update_fields=['status'])
+
+        self.assertIn('status', self.admin.get_readonly_fields(self.request, self.order))
+        self.assertNotIn('status', self.admin.get_readonly_fields(self.request, None))
