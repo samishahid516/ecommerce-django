@@ -5,9 +5,12 @@ import RequireStaff from './components/RequireStaff'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
 import AccountPage from './pages/AccountPage'
+import AdminCustomersPage from './pages/AdminCustomersPage'
 import AdminDashboardPage from './pages/AdminDashboardPage'
 import AdminOrderDetailPage from './pages/AdminOrderDetailPage'
 import AdminOrdersPage from './pages/AdminOrdersPage'
+import AdminProductFormPage from './pages/AdminProductFormPage'
+import AdminProductsPage from './pages/AdminProductsPage'
 import CartPage from './pages/CartPage'
 import CheckoutPage from './pages/CheckoutPage'
 import LoginPage from './pages/LoginPage'
@@ -43,6 +46,10 @@ export default function App() {
                         <Route path="/" element={<AdminDashboardPage />} />
                         <Route path="orders" element={<AdminOrdersPage />} />
                         <Route path="orders/:id" element={<AdminOrderDetailPage />} />
+                        <Route path="products" element={<AdminProductsPage />} />
+                        <Route path="products/new" element={<AdminProductFormPage />} />
+                        <Route path="products/:id/edit" element={<AdminProductFormPage />} />
+                        <Route path="customers" element={<AdminCustomersPage />} />
                       </Routes>
                     </AdminLayout>
                   </RequireStaff>
