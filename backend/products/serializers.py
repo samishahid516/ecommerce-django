@@ -47,3 +47,8 @@ class ProductAdminSerializer(serializers.ModelSerializer):
         if not validated_data.get('slug'):
             validated_data['slug'] = unique_slug_from_name(validated_data['name'])
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if 'slug' in validated_data and not validated_data['slug']:
+            validated_data['slug'] = unique_slug_from_name(validated_data.get('name', instance.name))
+        return super().update(instance, validated_data)

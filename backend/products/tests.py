@@ -173,3 +173,16 @@ class AdminProductTests(APITestCase):
         )
 
         self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_blanking_slug_on_patch_backfills_a_generated_slug_instead_of_saving_blank(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.patch(
+            f'/api/admin/products/{self.inactive_product.id}/', {'slug': ''}, format='multipart',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['slug'])
+        self.inactive_product.refresh_from_db()
+        self.assertTrue(self.inactive_product.slug)
+        self.assertEqual(self.inactive_product.slug, response.data['slug'])
