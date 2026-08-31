@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getAdminStats, getAdminOrders, getAdminProducts } from '../api/admin'
 import RevenueChart from '../components/RevenueChart'
 import BarChart from '../components/BarChart'
 import DonutChart from '../components/DonutChart'
+import {
+  exportOrders,
+  exportCustomers,
+  exportProducts,
+  exportSalesSummary,
+  exportOrdersExcel,
+  exportCustomersExcel,
+} from '../utils/exportReport'
 
 const STATUS_COLORS = {
   pending: '#8b5cf6',
@@ -36,6 +44,40 @@ export default function AdminDashboardPage() {
   const [allOrders, setAllOrders] = useState([])
   const [products, setProducts] = useState([])
   const [status, setStatus] = useState('loading')
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportMsg, setExportMsg] = useState('')
+  const exportMenuRef = useRef(null)
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setExportOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [])
+
+  const handleExport = async (kind) => {
+    setExportOpen(false)
+    setExporting(true)
+    setExportMsg('')
+    try {
+      let count = 0
+      if (kind === 'orders') count = await exportOrders()
+      else if (kind === 'customers') count = await exportCustomers()
+      else if (kind === 'products') count = await exportProducts()
+      else if (kind === 'sales') count = await exportSalesSummary(stats)
+      else if (kind === 'orders-excel') count = await exportOrdersExcel()
+      else if (kind === 'customers-excel') count = await exportCustomersExcel()
+      setExportMsg(`Exported ${count} rows.`)
+    } catch (err) {
+      setExportMsg(err?.message || 'Export failed.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   useEffect(() => {
     const fetchDashboardData = async () => {
@@ -165,9 +207,57 @@ export default function AdminDashboardPage() {
           <p className="dashboard-subtitle">Welcome back! Here's what's happening with your store.</p>
         </div>
         <div className="dashboard-actions">
-          <button className="btn btn-secondary" type="button">Export Report</button>
-          <button className="btn btn-primary" type="button">Refresh Data</button>
+          <div className="export-menu" ref={exportMenuRef}>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded={exportOpen}
+              onClick={() => setExportOpen((v) => !v)}
+              disabled={exporting}
+            >
+              {exporting ? 'Exporting...' : 'Export Report'}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="export-caret" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            {exportOpen && (
+              <div className="export-menu-list" role="menu">
+                <p className="export-menu-title">Download report as</p>
+                <button type="button" role="menuitem" onClick={() => handleExport('orders')}>
+                  <span className="export-item-name">Orders</span>
+                  <span className="export-item-format">CSV</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleExport('customers')}>
+                  <span className="export-item-name">Customers</span>
+                  <span className="export-item-format">CSV</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleExport('products')}>
+                  <span className="export-item-name">Products</span>
+                  <span className="export-item-format">CSV</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleExport('sales')}>
+                  <span className="export-item-name">Sales Summary</span>
+                  <span className="export-item-format">CSV</span>
+                </button>
+                <div className="export-divider"></div>
+                <p className="export-menu-title">Excel sheets</p>
+                <button type="button" role="menuitem" onClick={() => handleExport('orders-excel')}>
+                  <span className="export-item-name">Orders Sheet</span>
+                  <span className="export-item-format excel">XLS</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleExport('customers-excel')}>
+                  <span className="export-item-name">Customers Sheet</span>
+                  <span className="export-item-format excel">XLS</span>
+                </button>
+              </div>
+            )}
+          </div>
+          <button className="btn btn-primary" type="button" onClick={() => window.location.reload()}>
+            Refresh Data
+          </button>
         </div>
+        {exportMsg && <p className="export-toast">{exportMsg}</p>}
       </header>
 
       <section className="admin-stat-cards" aria-label="Key metrics">

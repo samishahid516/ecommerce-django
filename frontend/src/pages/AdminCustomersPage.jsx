@@ -1,5 +1,15 @@
-import { useEffect, useState } from 'react'
-import { getAdminCustomers } from '../api/admin'
+import { useEffect, useRef, useState } from 'react'
+import {
+  getAdminCustomers,
+  createAdminCustomer,
+  updateAdminCustomer,
+  deleteAdminCustomer,
+  buildAdminListUrl,
+} from '../api/admin'
+import Pagination from '../components/Pagination'
+import CustomerFormModal from '../components/CustomerFormModal'
+
+const PAGE_SIZE = 20
 
 function formatDate(value) {
   if (!value) return '—'
@@ -10,93 +20,166 @@ function formatDate(value) {
 
 export default function AdminCustomersPage() {
   const [customers, setCustomers] = useState([])
-  const [next, setNext] = useState(null)
-  const [status, setStatus] = useState('loading')
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [count, setCount] = useState(0)
+  const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
+  const [status, setStatus] = useState('loading')
+  const [modal, setModal] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [message, setMessage] = useState('')
+  const searchTimer = useRef(null)
 
-  useEffect(() => {
-    getAdminCustomers()
+  const load = (targetPage, searchTerm) => {
+    setStatus('loading')
+    getAdminCustomers(buildAdminListUrl('/admin/customers/', { page: targetPage, search: searchTerm }))
       .then((data) => {
         setCustomers(data.results ?? data)
-        setNext(data.next ?? null)
+        setCount(data.count ?? (Array.isArray(data) ? data.length : 0))
+        setPage(targetPage)
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
-  }, [])
-
-  const handleLoadMore = () => {
-    setLoadingMore(true)
-    getAdminCustomers(next)
-      .then((data) => {
-        setCustomers((current) => [...current, ...(data.results ?? data)])
-        setNext(data.next ?? null)
-      })
-      .catch(() => {})
-      .finally(() => setLoadingMore(false))
   }
 
-  const normalized = (query || '').trim().toLowerCase()
-  const filtered = normalized
-    ? customers.filter(
-        (c) =>
-          (c.name || '').toLowerCase().includes(normalized) ||
-          (c.email || '').toLowerCase().includes(normalized),
-      )
-    : customers
+  useEffect(() => {
+    load(1, '')
+    return () => clearTimeout(searchTimer.current)
+  }, [])
 
-  if (status === 'loading') return <p className="status status-loading">Loading customers…</p>
+  const handleSearch = (value) => {
+    setQuery(value)
+    clearTimeout(searchTimer.current)
+    searchTimer.current = setTimeout(() => load(1, value), 350)
+  }
+
+  const handlePageChange = (newPage) => {
+    if (newPage === page) return
+    load(newPage, query)
+  }
+
+  const handleAdd = async (data) => {
+    await createAdminCustomer(data)
+    setModal(null)
+    setMessage('Customer added.')
+    load(page, query)
+  }
+
+  const handleEdit = async (data) => {
+    await updateAdminCustomer(modal.id, data)
+    setModal(null)
+    setMessage('Customer updated.')
+    load(page, query)
+  }
+
+  const handleDelete = async (customer) => {
+    if (!window.confirm(`Delete customer "${customer.email}"? This removes their account and orders.`)) {
+      return
+    }
+    setDeleting(customer.id)
+    try {
+      await deleteAdminCustomer(customer.id)
+      setMessage('Customer deleted.')
+      const newCount = count - 1
+      const lastPage = Math.max(1, Math.ceil(newCount / PAGE_SIZE))
+      const targetPage = page > lastPage ? lastPage : page
+      load(targetPage, query)
+    } catch {
+      setMessage('Could not delete customer.')
+    } finally {
+      setDeleting(null)
+    }
+  }
+
+  if (status === 'loading' && customers.length === 0) {
+    return <p className="status status-loading">Loading customers…</p>
+  }
   if (status === 'error') {
     return <p className="status status-error">Couldn't load customers. Please try again.</p>
   }
-  if (customers.length === 0) return <p className="status">No customers yet.</p>
 
   return (
-    <div className="admin-table-section">
-      <div className="admin-table-toolbar">
+    <div className="admin-table-page">
+      <div className="admin-actions-bar">
         <input
           type="search"
           className="admin-search"
           placeholder="Search by name or email…"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => handleSearch(e.target.value)}
           aria-label="Search customers"
         />
-        <span className="admin-table-count">{filtered.length} customer{filtered.length === 1 ? '' : 's'}</span>
-      </div>
-      <div className="admin-table-scroll">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>Customer</th>
-              <th>Email</th>
-              <th>Joined</th>
-              <th className="align-right">Orders</th>
-              <th className="align-right">Total Spent</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((customer) => (
-              <tr key={customer.id}>
-                <td className="customer-name-cell">{customer.name || customer.email}</td>
-                <td>{customer.email}</td>
-                <td className="customer-date-cell">{formatDate(customer.date_joined)}</td>
-                <td className="align-right">{customer.order_count} orders</td>
-                <td className="order-total align-right">${customer.total_spent}</td>
-              </tr>
-            ))}
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan="5" className="customer-empty">No customers match your search.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {next && (
-        <button className="btn btn-secondary load-more" onClick={handleLoadMore} disabled={loadingMore}>
-          {loadingMore ? 'Loading…' : 'Load more'}
+        <button type="button" className="btn btn-primary admin-new-customer" onClick={() => setModal({})}>
+          Add Customer
         </button>
+      </div>
+      {message && (
+        <div className="admin-inline-message">
+          <span>{message}</span>
+          <button type="button" onClick={() => setMessage('')} aria-label="Dismiss">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      )}
+
+      {customers.length === 0 ? (
+        <p className="status">No customers found.</p>
+      ) : (
+        <div className="admin-table-section">
+          <div className="admin-table-scroll">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Customer</th>
+                  <th>Email</th>
+                  <th>Joined</th>
+                  <th className="align-right">Orders</th>
+                  <th className="align-right">Total Spent</th>
+                  <th className="align-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {customers.map((customer) => (
+                  <tr key={customer.id}>
+                    <td className="customer-name-cell">{customer.name || customer.email}</td>
+                    <td>{customer.email}</td>
+                    <td className="customer-date-cell">{formatDate(customer.date_joined)}</td>
+                    <td className="align-right">{customer.order_count} orders</td>
+                    <td className="order-total align-right">${customer.total_spent}</td>
+                    <td className="align-right table-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setModal(customer)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => handleDelete(customer)}
+                        disabled={deleting === customer.id}
+                      >
+                        {deleting === customer.id ? 'Deleting…' : 'Delete'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination count={count} page={page} pageSize={PAGE_SIZE} onPageChange={handlePageChange} />
+        </div>
+      )}
+
+      {modal && (
+        <CustomerFormModal
+          customer={modal.id ? modal : null}
+          onClose={() => setModal(null)}
+          onSubmit={modal.id ? handleEdit : handleAdd}
+        />
       )}
     </div>
   )

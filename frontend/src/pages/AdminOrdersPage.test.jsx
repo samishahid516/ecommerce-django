@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
-import { getAdminOrders } from '../api/admin'
+import { getAdminOrders, buildAdminListUrl } from '../api/admin'
 import AdminOrdersPage from './AdminOrdersPage'
 
 vi.mock('../api/admin')
@@ -10,6 +10,7 @@ describe('AdminOrdersPage', () => {
   it('renders orders across all customers, including their email', async () => {
     getAdminOrders.mockResolvedValue({
       results: [{ id: 7, user_email: 'shopper@example.com', status: 'pending', total: '19.98' }],
+      count: 1,
     })
 
     render(
@@ -23,7 +24,7 @@ describe('AdminOrdersPage', () => {
   })
 
   it('shows an empty-state message when there are no orders', async () => {
-    getAdminOrders.mockResolvedValue({ results: [] })
+    getAdminOrders.mockResolvedValue({ results: [], count: 0 })
 
     render(
       <MemoryRouter>
@@ -34,15 +35,16 @@ describe('AdminOrdersPage', () => {
     expect(await screen.findByText('No orders yet.')).toBeInTheDocument()
   })
 
-  it('appends the next page when Load more is clicked', async () => {
+  it('shows numbered pagination and loads the next page on demand', async () => {
+    buildAdminListUrl.mockImplementation((base, { page = 1 } = {}) => `${base}?page=${page}`)
     getAdminOrders
       .mockResolvedValueOnce({
         results: [{ id: 7, user_email: 'shopper@example.com', status: 'pending', total: '19.98' }],
-        next: 'http://localhost:8000/api/admin/orders/?page=2',
+        count: 35,
       })
       .mockResolvedValueOnce({
         results: [{ id: 8, user_email: 'other@example.com', status: 'delivered', total: '9.99' }],
-        next: null,
+        count: 35,
       })
 
     render(
@@ -52,12 +54,13 @@ describe('AdminOrdersPage', () => {
     )
 
     await screen.findByText('Order #7')
+    expect(screen.getByText('Showing 1–20 of 35')).toBeInTheDocument()
+
     await act(async () => {
-      fireEvent.click(screen.getByText('Load more'))
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
     })
 
-    expect(screen.getByText('Order #7')).toBeInTheDocument()
-    expect(screen.getByText('Order #8')).toBeInTheDocument()
-    expect(screen.queryByText('Load more')).not.toBeInTheDocument()
+    expect(await screen.findByText('Order #8')).toBeInTheDocument()
+    expect(screen.getByText('Showing 21–35 of 35')).toBeInTheDocument()
   })
 })

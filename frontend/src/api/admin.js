@@ -39,3 +39,25 @@ export function updateAdminProduct(id, formData) {
 export function getAdminCustomers(url = '/admin/customers/') {
   return apiFetch(url)
 }
+
+export function createAdminCustomer(data) {
+  return apiFetch('/admin/customers/', { method: 'POST', body: data })
+}
+
+export function updateAdminCustomer(id, data) {
+  return apiFetch(`/admin/customers/${id}/`, { method: 'PATCH', body: data })
+}
+
+export function deleteAdminCustomer(id) {
+  return apiFetch(`/admin/customers/${id}/`, { method: 'DELETE' })
+}
+
+// Build a paginated list URL with optional search, e.g. `?page=2&search=foo`.
+export function buildAdminListUrl(base, { page = 1, search = '' } = {}) {
+  const params = new URLSearchParams()
+  if (page > 1) params.set('page', String(page))
+  const q = (search || '').trim()
+  if (q) params.set('search', q)
+  const qs = params.toString()
+  return qs ? `${base}?${qs}` : base
+}

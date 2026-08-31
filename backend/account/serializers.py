@@ -160,3 +160,86 @@ class AdminCustomerSerializer(serializers.Serializer):
 
     def get_total_spent(self, obj):
         return money(obj.total_spent or 0)
+
+
+class AdminCustomerWriteSerializer(serializers.Serializer):
+    """Handles creating/updating a customer (User + Profile) from the admin UI."""
+    name = serializers.CharField(max_length=NAME_MAX_LENGTH, required=False, allow_blank=True)
+    email = serializers.EmailField(required=False)
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    address_line1 = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    address_line2 = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    city = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    postal_code = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    country = serializers.CharField(max_length=100, required=False, allow_blank=True)
+
+    def _exclusive_user(self, value, exclude_pk=None):
+        qs = User.objects.filter(email__iexact=value)
+        if exclude_pk is not None:
+            qs = qs.exclude(pk=exclude_pk)
+        if qs.exists():
+            raise serializers.ValidationError('A customer with this email already exists.')
+        return value
+
+    def validate(self, attrs):
+        raw = getattr(self, 'initial_data', {}) or {}
+        if self.instance is None:
+            errors = {}
+            if not raw.get('email'):
+                errors['email'] = 'Email is required.'
+            if not raw.get('name', '').strip():
+                errors['name'] = 'Name is required.'
+            if not raw.get('password'):
+                errors['password'] = 'Password is required.'
+            if errors:
+                raise serializers.ValidationError(errors)
+        return attrs
+
+    def create(self, validated_data):
+        raw = self.initial_data
+        email = raw['email']
+        name = raw.get('name', '')
+        self._exclusive_user(email)
+        first_name, last_name = split_name(name)
+        user = User.objects.create_user(
+            username=unique_username_from_email(email),
+            email=email,
+            password=raw['password'],
+            first_name=first_name,
+            last_name=last_name,
+        )
+        Profile.objects.update_or_create(
+            user=user,
+            defaults=self._profile_defaults(raw),
+        )
+        return user
+
+    def update(self, instance, validated_data):
+        raw = self.initial_data or {}
+        profile, _ = Profile.objects.get_or_create(user=instance)
+
+        if raw.get('email'):
+            instance.email = self._exclusive_user(raw['email'], exclude_pk=instance.pk)
+        if 'name' in raw and raw.get('name', '').strip():
+            first_name, last_name = split_name(raw['name'])
+            instance.first_name = first_name[:NAME_MAX_LENGTH]
+            instance.last_name = last_name[:NAME_MAX_LENGTH]
+        if raw.get('password'):
+            instance.set_password(raw['password'])
+        instance.save()
+
+        for field, value in self._profile_defaults(raw).items():
+            setattr(profile, field, value)
+        profile.save()
+        return instance
+
+    def _profile_defaults(self, raw):
+        return {
+            'phone': raw.get('phone', ''),
+            'address_line1': raw.get('address_line1', ''),
+            'address_line2': raw.get('address_line2', ''),
+            'city': raw.get('city', ''),
+            'postal_code': raw.get('postal_code', ''),
+            'country': raw.get('country', ''),
+        }

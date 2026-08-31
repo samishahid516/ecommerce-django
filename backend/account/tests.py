@@ -403,3 +403,95 @@ class AdminCustomerListTests(APITestCase):
         self.assertEqual(row['order_count'], 2)
         # Only the non-cancelled order counts toward total_spent.
         self.assertEqual(row['total_spent'], '19.98')
+
+
+class AdminCustomerManagementTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username='staffer', email='staffer@example.com', password='testpass123', is_staff=True,
+        )
+        self.client.force_login(self.staff)
+
+    def test_search_filters_by_name_or_email(self):
+        User.objects.create_user(
+            username='alice', email='alice@example.com', password='testpass123',
+            first_name='Alice', last_name='Wonder',
+        )
+        User.objects.create_user(
+            username='bob', email='bob@example.com', password='testpass123',
+            first_name='Bob', last_name='Builder',
+        )
+        response = self.client.get('/api/admin/customers/?search=alice')
+        emails = [row['email'] for row in response.data['results']]
+        self.assertIn('alice@example.com', emails)
+        self.assertNotIn('bob@example.com', emails)
+
+        by_name = self.client.get('/api/admin/customers/?search=Builder')
+        emails = [row['email'] for row in by_name.data['results']]
+        self.assertIn('bob@example.com', emails)
+
+    def test_create_customer_creates_user_and_profile(self):
+        response = self.client.post(
+            '/api/admin/customers/',
+            {'name': 'New Customer', 'email': 'new@example.com', 'password': 'Customer@12345', 'city': 'Denver'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['name'], 'New Customer')
+        self.assertEqual(response.data['email'], 'new@example.com')
+        user = User.objects.get(username='new')
+        self.assertFalse(user.is_staff)
+        self.assertEqual(Profile.objects.get(user=user).city, 'Denver')
+        self.assertTrue(user.check_password('Customer@12345'))
+
+    def test_create_customer_requires_email_name_password(self):
+        response = self.client.post('/api/admin/customers/', {'name': 'Only Name'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('email', response.data)
+        self.assertIn('password', response.data)
+
+    def test_create_customer_rejects_duplicate_email(self):
+        User.objects.create_user(username='dup', email='dup@example.com', password='testpass123')
+        response = self.client.post(
+            '/api/admin/customers/',
+            {'name': 'Dup', 'email': 'dup@example.com', 'password': 'Customer@12345'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_update_customer_renames_and_updates_profile(self):
+        user = User.objects.create_user(
+            username='oldie', email='oldie@example.com', password='testpass123',
+            first_name='Old', last_name='Name',
+        )
+        Profile.objects.create(user=user, city='Boston')
+        response = self.client.patch(
+            f'/api/admin/customers/{user.pk}/',
+            {'name': 'New Name', 'city': 'Seattle', 'email': 'renamed@example.com'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['name'], 'New Name')
+        self.assertEqual(response.data['email'], 'renamed@example.com')
+        user.refresh_from_db()
+        self.assertEqual(Profile.objects.get(user=user).city, 'Seattle')
+
+    def test_delete_customer_removes_user(self):
+        user = User.objects.create_user(
+            username='victim', email='victim@example.com', password='testpass123',
+        )
+        response = self.client.delete(f'/api/admin/customers/{user.pk}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(User.objects.filter(pk=user.pk).exists())
+
+    def test_non_staff_cannot_manage_customers(self):
+        other = User.objects.create_user(
+            username='other', email='other@example.com', password='testpass123',
+        )
+        self.client.force_login(other)
+        response = self.client.post(
+            '/api/admin/customers/',
+            {'name': 'Nope', 'email': 'nope@example.com', 'password': 'Customer@12345'},
+            format='json',
+        )
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))

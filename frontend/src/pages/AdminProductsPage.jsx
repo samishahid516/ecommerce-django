@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getAdminProducts } from '../api/admin'
+import { getAdminProducts, buildAdminListUrl } from '../api/admin'
 import { API_BASE_URL } from '../api/client'
+import Pagination from '../components/Pagination'
+
+const PAGE_SIZE = 20
 
 function productImageSrc(product) {
   if (!product.image) return null
@@ -11,37 +14,35 @@ function productImageSrc(product) {
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState([])
-  const [next, setNext] = useState(null)
+  const [count, setCount] = useState(0)
+  const [page, setPage] = useState(1)
   const [status, setStatus] = useState('loading')
-  const [loadingMore, setLoadingMore] = useState(false)
 
-  useEffect(() => {
-    getAdminProducts()
+  const load = (targetPage) => {
+    setStatus('loading')
+    getAdminProducts(buildAdminListUrl('/admin/products/', { page: targetPage }))
       .then((data) => {
         setProducts(data.results ?? data)
-        setNext(data.next ?? null)
+        setCount(data.count ?? (Array.isArray(data) ? data.length : 0))
+        setPage(targetPage)
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
-  }, [])
-
-  const handleLoadMore = () => {
-    setLoadingMore(true)
-    getAdminProducts(next)
-      .then((data) => {
-        setProducts((current) => [...current, ...(data.results ?? data)])
-        setNext(data.next ?? null)
-      })
-      .catch(() => {})
-      .finally(() => setLoadingMore(false))
   }
 
-  if (status === 'loading') return <p className="status status-loading">Loading products…</p>
+  useEffect(() => {
+    load(1)
+  }, [])
+
+  if (status === 'loading' && products.length === 0) {
+    return <p className="status status-loading">Loading products…</p>
+  }
   if (status === 'error') return <p className="status status-error">Couldn't load products. Please try again.</p>
 
   return (
     <div className="admin-table-page">
       <div className="admin-actions-bar">
+        <span className="admin-table-count">{count} products</span>
         <Link to="/admin/products/new" className="btn btn-primary admin-new-product">
           New Product
         </Link>
@@ -98,12 +99,8 @@ export default function AdminProductsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination count={count} page={page} pageSize={PAGE_SIZE} onPageChange={load} />
         </div>
-      )}
-      {next && (
-        <button className="btn btn-secondary load-more" onClick={handleLoadMore} disabled={loadingMore}>
-          {loadingMore ? 'Loading…' : 'Load more'}
-        </button>
       )}
     </div>
   )

@@ -8,12 +8,18 @@ from products.models import Product
 
 class Order(models.Model):
     PENDING = 'pending'
-    CANCELLED = 'cancelled'
+    PROCESSING = 'processing'
+    SHIPPED = 'shipped'
     DELIVERED = 'delivered'
+    CANCELLED = 'cancelled'
+    REFUNDED = 'refunded'
     STATUS_CHOICES = [
         (PENDING, 'Pending'),
-        (CANCELLED, 'Cancelled'),
+        (PROCESSING, 'Processing'),
+        (SHIPPED, 'Shipped'),
         (DELIVERED, 'Delivered'),
+        (CANCELLED, 'Cancelled'),
+        (REFUNDED, 'Refunded'),
     ]
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='orders')

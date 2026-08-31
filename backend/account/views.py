@@ -3,7 +3,7 @@ from django.contrib.auth.models import User
 from django.db.models import Count, Q, Sum
 from django.middleware.csrf import get_token
 from rest_framework import status
-from rest_framework.generics import ListAPIView
+from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,7 +12,13 @@ from cart.services import merge_session_cart_into_user
 from orders.models import Order
 
 from .models import Profile
-from .serializers import AdminCustomerSerializer, LoginSerializer, ProfileSerializer, RegisterSerializer
+from .serializers import (
+    AdminCustomerSerializer,
+    AdminCustomerWriteSerializer,
+    LoginSerializer,
+    ProfileSerializer,
+    RegisterSerializer,
+)
 
 
 class CsrfView(APIView):
@@ -78,12 +84,76 @@ class ProfileView(APIView):
         return Response(serializer.data)
 
 
-class AdminCustomerListView(ListAPIView):
+class AdminCustomerListView(ListCreateAPIView):
     serializer_class = AdminCustomerSerializer
     permission_classes = [IsAdminUser]
 
     def get_queryset(self):
-        return User.objects.filter(is_staff=False).annotate(
+        queryset = User.objects.filter(is_staff=False).annotate(
             order_count=Count('orders'),
             total_spent=Sum('orders__total', filter=~Q(orders__status=Order.CANCELLED)),
         ).order_by('-date_joined')
+
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+                | Q(email__icontains=search)
+            )
+        return queryset
+
+    def create(self, request, *args, **kwargs):
+        write_serializer = AdminCustomerWriteSerializer(data=request.data)
+        write_serializer.is_valid(raise_exception=True)
+        user = write_serializer.save()
+        read_serializer = AdminCustomerSerializer(self._annotated(user))
+        return Response(read_serializer.data, status=status.HTTP_201_CREATED)
+
+    def _annotated(self, user):
+        return User.objects.filter(pk=user.pk).annotate(
+            order_count=Count('orders'),
+            total_spent=Sum('orders__total', filter=~Q(orders__status=Order.CANCELLED)),
+        ).first()
+
+
+class AdminCustomerDetailView(RetrieveUpdateDestroyAPIView):
+    permission_classes = [IsAdminUser]
+
+    def get_object(self):
+        user = User.objects.filter(
+            pk=self.kwargs['pk'],
+            is_staff=False,
+        ).annotate(
+            order_count=Count('orders'),
+            total_spent=Sum('orders__total', filter=~Q(orders__status=Order.CANCELLED)),
+        ).first()
+        if user is None:
+            from rest_framework.exceptions import NotFound
+            raise NotFound('Customer not found.')
+        return user
+
+    def retrieve(self, request, *args, **kwargs):
+        user = self.get_object()
+        return Response(AdminCustomerSerializer(user).data)
+
+    def partial_update(self, request, *args, **kwargs):
+        user = User.objects.get(pk=self.kwargs['pk'], is_staff=False)
+        write_serializer = AdminCustomerWriteSerializer(user, data=request.data, partial=True)
+        write_serializer.is_valid(raise_exception=True)
+        updated = write_serializer.save()
+        return Response(AdminCustomerSerializer(self._reannotate(updated)).data)
+
+    def destroy(self, request, *args, **kwargs):
+        user = User.objects.filter(pk=self.kwargs['pk'], is_staff=False).first()
+        if user is None:
+            from rest_framework.exceptions import NotFound
+            raise NotFound('Customer not found.')
+        user.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def _reannotate(self, user):
+        return User.objects.filter(pk=user.pk).annotate(
+            order_count=Count('orders'),
+            total_spent=Sum('orders__total', filter=~Q(orders__status=Order.CANCELLED)),
+        ).first()
