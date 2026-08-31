@@ -18,7 +18,7 @@ export default function LoginPage() {
     setError(null)
     login(email, password)
       .then(() => refresh())
-      .then(() => navigate('/'))
+      .then((profile) => navigate(profile?.is_staff ? '/admin' : '/'))
       .catch((err) => {
         setError(err.message || 'Could not log in.')
         setSubmitting(false)

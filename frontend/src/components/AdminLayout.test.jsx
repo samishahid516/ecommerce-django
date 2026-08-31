@@ -1,15 +1,26 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import AdminLayout from './AdminLayout'
+import { AuthProvider } from '../context/AuthContext'
+import * as accountApi from '../api/account'
+
+vi.mock('../api/account')
 
 describe('AdminLayout', () => {
+  beforeAll(() => {
+    vi.mocked(accountApi.primeCsrfCookie).mockResolvedValue({})
+    vi.mocked(accountApi.getProfile).mockRejectedValue(Object.assign(new Error('Unauthorized'), { status: 401 }))
+  })
+
   it('renders the sidebar nav and its children', () => {
     render(
       <MemoryRouter>
-        <AdminLayout>
-          <p>Page content</p>
-        </AdminLayout>
+        <AuthProvider>
+          <AdminLayout>
+            <p>Page content</p>
+          </AdminLayout>
+        </AuthProvider>
       </MemoryRouter>,
     )
 

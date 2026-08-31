@@ -18,7 +18,7 @@ function renderAtAdmin() {
             </RequireStaff>
           }
         />
-        <Route path="/login" element={<p>Login page</p>} />
+        <Route path="/admin/login" element={<p>Admin login page</p>} />
         <Route path="/" element={<p>Home page</p>} />
       </Routes>
     </MemoryRouter>,
@@ -26,12 +26,12 @@ function renderAtAdmin() {
 }
 
 describe('RequireStaff', () => {
-  it('redirects to /login when signed out', () => {
+  it('redirects to /admin/login when signed out', () => {
     useAuth.mockReturnValue({ user: null, status: 'ready' })
 
     renderAtAdmin()
 
-    expect(screen.getByText('Login page')).toBeInTheDocument()
+    expect(screen.getByText('Admin login page')).toBeInTheDocument()
   })
 
   it('redirects to / when signed in but not staff', () => {

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { getAdminStats } from '../api/admin'
+import { getAdminStats, getAdminOrders, getAdminProducts } from '../api/admin'
 import AdminDashboardPage from './AdminDashboardPage'
 
 vi.mock('../api/admin')
@@ -14,6 +14,8 @@ describe('AdminDashboardPage', () => {
       total_customers: 3,
       revenue_series: [{ date: '2026-08-28', revenue: '19.98', order_count: 1 }],
     })
+    getAdminOrders.mockResolvedValue({ results: [] })
+    getAdminProducts.mockResolvedValue({ results: [] })
 
     render(<AdminDashboardPage />)
 

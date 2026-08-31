@@ -7,6 +7,7 @@ import { CartProvider } from './context/CartContext'
 import AccountPage from './pages/AccountPage'
 import AdminCustomersPage from './pages/AdminCustomersPage'
 import AdminDashboardPage from './pages/AdminDashboardPage'
+import AdminLoginPage from './pages/AdminLoginPage'
 import AdminOrderDetailPage from './pages/AdminOrderDetailPage'
 import AdminOrdersPage from './pages/AdminOrdersPage'
 import AdminProductFormPage from './pages/AdminProductFormPage'
@@ -25,6 +26,7 @@ export default function App() {
     <AuthProvider>
       <CartProvider>
         <Routes>
+          <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route
             path="/admin/*"
             element={
