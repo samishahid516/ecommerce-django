@@ -8,8 +8,9 @@ import {
 } from '../api/admin'
 import Pagination from '../components/Pagination'
 import CustomerFormModal from '../components/CustomerFormModal'
+import CustomerDetailModal from '../components/CustomerDetailModal'
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 function formatDate(value) {
   if (!value) return '—'
@@ -25,6 +26,7 @@ export default function AdminCustomersPage() {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('loading')
   const [modal, setModal] = useState(null)
+  const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [message, setMessage] = useState('')
   const searchTimer = useRef(null)
@@ -99,6 +101,10 @@ export default function AdminCustomersPage() {
 
   return (
     <div className="admin-table-page">
+      <div className="admin-page-header admin-page-header--customers">
+        <h1 className="admin-page-title">Customers</h1>
+        <span className="admin-page-count">{count} customers</span>
+      </div>
       <div className="admin-actions-bar">
         <input
           type="search"
@@ -152,6 +158,13 @@ export default function AdminCustomersPage() {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        onClick={() => setViewing(customer)}
+                      >
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
                         onClick={() => setModal(customer)}
                       >
                         Edit
@@ -174,6 +187,9 @@ export default function AdminCustomersPage() {
         </div>
       )}
 
+      {viewing && (
+        <CustomerDetailModal customerId={viewing.id} fallback={viewing} onClose={() => setViewing(null)} />
+      )}
       {modal && (
         <CustomerFormModal
           customer={modal.id ? modal : null}

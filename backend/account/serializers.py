@@ -162,6 +162,45 @@ class AdminCustomerSerializer(serializers.Serializer):
         return money(obj.total_spent or 0)
 
 
+class AdminCustomerDetailSerializer(AdminCustomerSerializer):
+    """The list row plus the customer's profile fields, for the detail panel."""
+    phone = serializers.SerializerMethodField()
+    address_line1 = serializers.SerializerMethodField()
+    address_line2 = serializers.SerializerMethodField()
+    city = serializers.SerializerMethodField()
+    postal_code = serializers.SerializerMethodField()
+    country = serializers.SerializerMethodField()
+
+    def _profile(self, obj):
+        # A reverse one-to-one for a missing row raises a RelatedObjectDoesNotExist,
+        # which subclasses AttributeError, so getattr(...) falls back to None safely.
+        return getattr(obj, 'profile', None)
+
+    def get_phone(self, obj):
+        profile = self._profile(obj)
+        return profile.phone if profile else ''
+
+    def get_address_line1(self, obj):
+        profile = self._profile(obj)
+        return profile.address_line1 if profile else ''
+
+    def get_address_line2(self, obj):
+        profile = self._profile(obj)
+        return profile.address_line2 if profile else ''
+
+    def get_city(self, obj):
+        profile = self._profile(obj)
+        return profile.city if profile else ''
+
+    def get_postal_code(self, obj):
+        profile = self._profile(obj)
+        return profile.postal_code if profile else ''
+
+    def get_country(self, obj):
+        profile = self._profile(obj)
+        return profile.country if profile else ''
+
+
 class AdminCustomerWriteSerializer(serializers.Serializer):
     """Handles creating/updating a customer (User + Profile) from the admin UI."""
     name = serializers.CharField(max_length=NAME_MAX_LENGTH, required=False, allow_blank=True)

@@ -130,9 +130,37 @@ class OrderCancelView(APIView):
 
 
 class AdminOrderListView(ListAPIView):
-    queryset = Order.objects.all().order_by('-created_at')
     serializer_class = AdminOrderSerializer
     permission_classes = [IsAdminUser]
+
+    def get_queryset(self):
+        queryset = Order.objects.all().order_by('-created_at')
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(id__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(shipping_name__icontains=search)
+                | Q(city__icontains=search)
+            )
+        return queryset
+
+
+class AdminOrderStatusView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        order = get_object_or_404(Order, pk=pk)
+        value = (request.data.get('status') or '').strip()
+        valid = dict(Order.STATUS_CHOICES)
+        if value not in valid:
+            return Response(
+                {'detail': f'Invalid status. Choose one of: {", ".join(valid)}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        order.status = value
+        order.save(update_fields=['status'])
+        return Response(AdminOrderSerializer(order).data)
 
 
 class AdminOrderDetailView(RetrieveAPIView):

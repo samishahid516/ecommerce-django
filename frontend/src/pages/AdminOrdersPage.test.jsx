@@ -32,7 +32,7 @@ describe('AdminOrdersPage', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('No orders yet.')).toBeInTheDocument()
+    expect(await screen.findByText('No orders found.')).toBeInTheDocument()
   })
 
   it('shows numbered pagination and loads the next page on demand', async () => {
@@ -54,13 +54,13 @@ describe('AdminOrdersPage', () => {
     )
 
     await screen.findByText('Order #7')
-    expect(screen.getByText('Showing 1–20 of 35')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1–10 of 35')).toBeInTheDocument()
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
     })
 
     expect(await screen.findByText('Order #8')).toBeInTheDocument()
-    expect(screen.getByText('Showing 21–35 of 35')).toBeInTheDocument()
+    expect(screen.getByText('Showing 11–20 of 35')).toBeInTheDocument()
   })
 })

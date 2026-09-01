@@ -495,3 +495,65 @@ class AdminCustomerManagementTests(APITestCase):
             format='json',
         )
         self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+
+class AdminCustomerDetailTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username='staffer', email='staffer@example.com', password='testpass123', is_staff=True,
+        )
+        self.client.force_login(self.staff)
+        self.customer = User.objects.create_user(
+            username='sami', email='sami@example.com', password='testpass123',
+            first_name='Sami', last_name='Shahid',
+        )
+        Profile.objects.create(
+            user=self.customer, phone='555-0100', address_line1='221B Baker St',
+            city='London', postal_code='NW1', country='UK',
+        )
+
+    def test_detail_includes_profile_fields(self):
+        response = self.client.get(f'/api/admin/customers/{self.customer.pk}/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['name'], 'Sami Shahid')
+        self.assertEqual(response.data['email'], 'sami@example.com')
+        self.assertEqual(response.data['phone'], '555-0100')
+        self.assertEqual(response.data['address_line1'], '221B Baker St')
+        self.assertEqual(response.data['city'], 'London')
+        self.assertEqual(response.data['postal_code'], 'NW1')
+        self.assertEqual(response.data['country'], 'UK')
+
+    def test_detail_handles_a_customer_without_a_profile(self):
+        bare = User.objects.create_user(username='bare', email='bare@example.com', password='testpass123')
+        response = self.client.get(f'/api/admin/customers/{bare.pk}/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['city'], '')
+        self.assertEqual(response.data['phone'], '')
+
+    def test_orders_endpoint_returns_only_that_customer_orders(self):
+        Order.objects.create(
+            user=self.customer, address_line1='A', city='London', postal_code='NW1',
+            country='UK', total=Decimal('19.98'), status=Order.DELIVERED,
+        )
+        other = User.objects.create_user(username='other', email='other@example.com', password='testpass123')
+        Order.objects.create(
+            user=other, address_line1='B', city='Paris', postal_code='75000',
+            country='FR', total=Decimal('5.00'),
+        )
+
+        response = self.client.get(f'/api/admin/customers/{self.customer.pk}/orders/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['total'], '19.98')
+        self.assertEqual(response.data['results'][0]['user_email'], 'sami@example.com')
+
+    def test_non_staff_cannot_view_detail_or_orders(self):
+        other = User.objects.create_user(username='loser', email='loser@example.com', password='testpass123')
+        self.client.force_login(other)
+        detail = self.client.get(f'/api/admin/customers/{self.customer.pk}/')
+        orders = self.client.get(f'/api/admin/customers/{self.customer.pk}/orders/')
+        self.assertIn(detail.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+        self.assertIn(orders.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))

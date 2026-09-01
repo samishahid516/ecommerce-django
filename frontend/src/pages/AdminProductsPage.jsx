@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
 import { getAdminProducts, buildAdminListUrl } from '../api/admin'
 import { API_BASE_URL } from '../api/client'
 import Pagination from '../components/Pagination'
+import ProductFormModal from '../components/ProductFormModal'
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 function productImageSrc(product) {
   if (!product.image) return null
@@ -16,11 +16,14 @@ export default function AdminProductsPage() {
   const [products, setProducts] = useState([])
   const [count, setCount] = useState(0)
   const [page, setPage] = useState(1)
+  const [query, setQuery] = useState('')
   const [status, setStatus] = useState('loading')
+  const [productModal, setProductModal] = useState(null)
+  const searchTimer = useRef(null)
 
-  const load = (targetPage) => {
+  const load = (targetPage, searchTerm) => {
     setStatus('loading')
-    getAdminProducts(buildAdminListUrl('/admin/products/', { page: targetPage }))
+    getAdminProducts(buildAdminListUrl('/admin/products/', { page: targetPage, search: searchTerm }))
       .then((data) => {
         setProducts(data.results ?? data)
         setCount(data.count ?? (Array.isArray(data) ? data.length : 0))
@@ -31,8 +34,17 @@ export default function AdminProductsPage() {
   }
 
   useEffect(() => {
-    load(1)
+    load(1, '')
+    return () => clearTimeout(searchTimer.current)
   }, [])
+
+  const handleSearch = (value) => {
+    setQuery(value)
+    clearTimeout(searchTimer.current)
+    searchTimer.current = setTimeout(() => load(1, value), 350)
+  }
+
+  const handlePageChange = (p) => load(p, query)
 
   if (status === 'loading' && products.length === 0) {
     return <p className="status status-loading">Loading products…</p>
@@ -41,14 +53,26 @@ export default function AdminProductsPage() {
 
   return (
     <div className="admin-table-page">
-      <div className="admin-actions-bar">
-        <span className="admin-table-count">{count} products</span>
-        <Link to="/admin/products/new" className="btn btn-primary admin-new-product">
-          New Product
-        </Link>
+      <div className="admin-page-header admin-page-header--products">
+        <h1 className="admin-page-title">Products</h1>
+        <span className="admin-page-count">{count} products</span>
       </div>
+      <div className="admin-actions-bar">
+        <input
+          type="search"
+          className="admin-search"
+          placeholder="Search by name, slug, or description…"
+          value={query}
+          onChange={(e) => handleSearch(e.target.value)}
+          aria-label="Search products"
+        />
+        <button type="button" className="btn btn-primary admin-new-product" onClick={() => setProductModal({})}>
+          New Product
+        </button>
+      </div>
+
       {products.length === 0 ? (
-        <p className="status">No products yet.</p>
+        <p className="status">No products found.</p>
       ) : (
         <div className="admin-table-section">
           <div className="admin-table-scroll">
@@ -89,9 +113,9 @@ export default function AdminProductsPage() {
                         </span>
                       </td>
                       <td className="align-right">
-                        <Link to={`/admin/products/${product.id}/edit`} className="btn btn-secondary btn-sm">
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setProductModal(product)}>
                           Edit
-                        </Link>
+                        </button>
                       </td>
                     </tr>
                   )
@@ -99,9 +123,19 @@ export default function AdminProductsPage() {
               </tbody>
             </table>
           </div>
-          <Pagination count={count} page={page} pageSize={PAGE_SIZE} onPageChange={load} />
+          <Pagination count={count} page={page} pageSize={PAGE_SIZE} onPageChange={handlePageChange} />
         </div>
+      )}
+
+      {productModal && (
+        <ProductFormModal
+          productId={productModal.id}
+          fallback={productModal.id ? productModal : null}
+          onClose={() => setProductModal(null)}
+          onSaved={() => load(page, query)}
+        />
       )}
     </div>
   )
 }
+

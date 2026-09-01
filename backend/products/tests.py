@@ -199,3 +199,23 @@ class AdminProductTests(APITestCase):
         self.inactive_product.refresh_from_db()
         self.assertTrue(self.inactive_product.slug)
         self.assertEqual(self.inactive_product.slug, response.data['slug'])
+
+    def test_product_search_by_name(self):
+        self.client.force_login(self.staff)
+        response = self.client.get('/api/admin/products/?search=Hidden')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['name'], 'Hidden Item')
+
+    def test_product_search_by_slug(self):
+        self.client.force_login(self.staff)
+        response = self.client.get('/api/admin/products/?search=hidden-item')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['slug'], 'hidden-item')
+
+    def test_empty_search_returns_all(self):
+        self.client.force_login(self.staff)
+        response = self.client.get('/api/admin/products/?search=')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(response.data['count'], 1)

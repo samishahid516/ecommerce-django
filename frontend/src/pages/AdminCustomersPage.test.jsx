@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   getAdminCustomers,
   createAdminCustomer,
-  updateAdminCustomer,
   deleteAdminCustomer,
   buildAdminListUrl,
 } from '../api/admin'
@@ -41,7 +40,7 @@ describe('AdminCustomersPage', () => {
 
     render(<AdminCustomersPage />)
 
-    expect(await screen.findByText('Showing 1–20 of 45')).toBeInTheDocument()
+    expect(await screen.findByText('Showing 1–10 of 45')).toBeInTheDocument()
     const next = screen.getByRole('button', { name: 'Next page' })
     expect(next).not.toBeDisabled()
   })
@@ -61,7 +60,7 @@ describe('AdminCustomersPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
 
     expect(await screen.findByText('jane@example.com')).toBeInTheDocument()
-    expect(screen.getByText('Showing 21–40 of 45')).toBeInTheDocument()
+    expect(screen.getByText('Showing 11–20 of 45')).toBeInTheDocument()
   })
 
   it('adds a customer through the modal', async () => {

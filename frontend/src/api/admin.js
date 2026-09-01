@@ -20,6 +20,13 @@ export function cancelAdminOrder(id) {
   return apiFetch(`/admin/orders/${id}/cancel/`, { method: 'POST' })
 }
 
+export function updateAdminOrderStatus(id, status) {
+  return apiFetch(`/admin/orders/${id}/status/`, {
+    method: 'POST',
+    body: { status },
+  })
+}
+
 export function getAdminProducts(url = '/admin/products/') {
   return apiFetch(url)
 }
@@ -38,6 +45,14 @@ export function updateAdminProduct(id, formData) {
 
 export function getAdminCustomers(url = '/admin/customers/') {
   return apiFetch(url)
+}
+
+export function getAdminCustomer(id) {
+  return apiFetch(`/admin/customers/${id}/`)
+}
+
+export function getAdminCustomerOrders(id, url) {
+  return apiFetch(url || `/admin/customers/${id}/orders/`)
 }
 
 export function createAdminCustomer(data) {

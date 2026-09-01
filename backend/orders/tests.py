@@ -427,6 +427,51 @@ class AdminOrderTests(APITestCase):
         self.assertIn(deliver_response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
         self.assertIn(cancel_response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
 
+    def test_staff_can_set_order_status(self):
+        self.client.force_login(self.staff)
+        response = self.client.post(
+            f'/api/admin/orders/{self.order.id}/status/',
+            {'status': 'shipped'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'shipped')
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'shipped')
+
+    def test_invalid_status_returns_400(self):
+        self.client.force_login(self.staff)
+        response = self.client.post(
+            f'/api/admin/orders/{self.order.id}/status/',
+            {'status': 'bogus'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('Invalid status', response.data['detail'])
+
+    def test_non_staff_cannot_change_status(self):
+        self.client.force_login(self.customer)
+        response = self.client.post(
+            f'/api/admin/orders/{self.order.id}/status/',
+            {'status': 'delivered'},
+            format='json',
+        )
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_order_search_by_email(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(f'/api/admin/orders/?search={self.customer.email[:6]}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['user_email'], self.customer.email)
+
+    def test_order_search_by_id(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(f'/api/admin/orders/?search={self.order.id}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], self.order.id)
+
 
 class AdminStatsTests(APITestCase):
     def setUp(self):

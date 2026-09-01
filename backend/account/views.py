@@ -3,16 +3,18 @@ from django.contrib.auth.models import User
 from django.db.models import Count, Q, Sum
 from django.middleware.csrf import get_token
 from rest_framework import status
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
+from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cart.services import merge_session_cart_into_user
 from orders.models import Order
+from orders.serializers import AdminOrderSerializer
 
 from .models import Profile
 from .serializers import (
+    AdminCustomerDetailSerializer,
     AdminCustomerSerializer,
     AdminCustomerWriteSerializer,
     LoginSerializer,
@@ -135,7 +137,7 @@ class AdminCustomerDetailView(RetrieveUpdateDestroyAPIView):
 
     def retrieve(self, request, *args, **kwargs):
         user = self.get_object()
-        return Response(AdminCustomerSerializer(user).data)
+        return Response(AdminCustomerDetailSerializer(user).data)
 
     def partial_update(self, request, *args, **kwargs):
         user = User.objects.get(pk=self.kwargs['pk'], is_staff=False)
@@ -157,3 +159,14 @@ class AdminCustomerDetailView(RetrieveUpdateDestroyAPIView):
             order_count=Count('orders'),
             total_spent=Sum('orders__total', filter=~Q(orders__status=Order.CANCELLED)),
         ).first()
+
+
+class AdminCustomerOrdersView(ListAPIView):
+    serializer_class = AdminOrderSerializer
+    permission_classes = [IsAdminUser]
+
+    def get_queryset(self):
+        return Order.objects.filter(
+            user__pk=self.kwargs['pk'],
+            user__is_staff=False,
+        ).order_by('-created_at')
